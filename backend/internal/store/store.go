@@ -227,15 +227,19 @@ type Webhook struct {
 }
 
 type FlowTemplate struct {
-	ID               int64  `json:"id"`
-	Name             string `json:"name"`
-	Description      string `json:"description"`
-	Icon             string `json:"icon"`
-	Color            string `json:"color"`
-	EstimatedMinutes int    `json:"estimated_minutes"`
-	FormSchemaJSON   string `json:"-"`
-	IsActive         bool   `json:"is_active"`
-	SortOrder        int    `json:"sort_order"`
+	ID                 int64   `json:"id"`
+	Name               string  `json:"name"`
+	Description        string  `json:"description"`
+	Icon               string  `json:"icon"`
+	Color              string  `json:"color"`
+	EstimatedMinutes   int     `json:"estimated_minutes"`
+	FormSchemaJSON     string  `json:"-"`
+	IsActive           bool    `json:"is_active"`
+	SortOrder          int     `json:"sort_order"`
+	ApprovalMode       string  `json:"approval_mode"`
+	DefaultApproverIDs []int64 `json:"default_approver_ids"`
+	DefaultCCIDs       []int64 `json:"default_cc_ids"`
+	AllowSelfApproval  bool    `json:"allow_self_approval"`
 }
 
 type FlowInstance struct {
@@ -401,7 +405,12 @@ type TaskStore interface {
 
 type FlowStore interface {
 	ListFlowTemplates(ctx context.Context) ([]FlowTemplate, error)
+	ListAllFlowTemplates(ctx context.Context) ([]FlowTemplate, error)
 	GetFlowTemplate(ctx context.Context, id int64) (*FlowTemplate, error)
+	CreateFlowTemplate(ctx context.Context, tpl *FlowTemplate) (*FlowTemplate, error)
+	UpdateFlowTemplate(ctx context.Context, tpl *FlowTemplate) (*FlowTemplate, error)
+	DeactivateFlowTemplate(ctx context.Context, id int64) error
+	ListActiveAdminIDs(ctx context.Context) ([]int64, error)
 	CreateFlowInstance(ctx context.Context, inst *FlowInstance, approverIDs []int64, ccUserIDs []int64, createLinkedTask bool) (*FlowDetail, error)
 	ListFlowInstances(ctx context.Context, userID int64, scope string) ([]FlowInstance, error)
 	GetFlowDetail(ctx context.Context, id int64) (*FlowDetail, error)

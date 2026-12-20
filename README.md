@@ -1,28 +1,78 @@
 # TeamBoard
 
-轻量级、单二进制、多数据库可扩展的开源团队协作与审批工作台（**Go `chi` + Vue 3 + SQLite / PostgreSQL**）。
+轻量级、单二进制、多数据库可扩展的开源团队协作、任务白板与审批工作台（**Go `chi/v5` + Vue 3 + Tailwind v4 + SQLite / PostgreSQL**）。
 
-## 特性
+> 单文件 ~20 MB 开箱即用，零外部运行时依赖（`CGO_ENABLED=0`），内置 Linear 极简护眼界面、移动端适配、弱网优化、多级审批、无代码自动化与实时同步。
 
-- **单二进制交付**：Vue 3 前端通过 `//go:embed` 内嵌进 Go 可执行文件，零外部运行时依赖（`CGO_ENABLED=0`）。
-- **可插拔多数据库抽象层**：
-  - `internal/store/store.go` 定义完整 `Store` 接口与驱动注册接缝（`store.Register(driver, factory)`），未来可扩展 MySQL / MSSQL 等任意数据库而不改业务层。
-  - **默认 SQLite**（`modernc.org/sqlite`，纯 Go 零 CGO，WAL 模式 + **多读单写连接池**，避免写锁争用）。
-  - **内置支持 PostgreSQL**（`pgx/v5/stdlib`，通过 `DB_DRIVER=postgres` + `DATABASE_URL` 一键切换）。
-- **开箱即用的安全底座**：
-  - 服务端不透明 Session Token（库内仅存 SHA-256 哈希），`HttpOnly; SameSite=Lax`（生产自动 `Secure`）Cookie + Bearer 支持。
-  - `last_seen_at` 5 分钟节流更新，消除只读请求的写锁放大。
-  - bcrypt 密码哈希 + 防计时枚举 dummy 校验 + IP/账号滑动窗口登录限流（429）+ 首次登录强制改密 + RBAC + 审计日志。
-- **核心业务**：成员管理、任务管理（看板 Kanban + 列表双视图 + 归属权限）、动态模板流程审批（事务防并发 TOCTOU + 任务双向联动）、统计看板、审计日志。
-- **可选 Python 胶水层**：预留 `ai-worker/` 目录用于后续 AI 任务拆解与周报汇总，主服务不强依赖 Python。
+---
+
+## 核心特性
+
+### 1. 团队协作与任务白板
+- **多项目 / 空间隔离**：默认预置「默认空间」，小团队可零感知直接使用，多课题/多部门可随时新建并切换独立空间。
+- **拖拽看板 + 列表双视图**：支持 HTML5 拖拽（乐观更新 + 失败自动回滚）、行内快速创建、优先级与逾期标记。
+- **深度任务协作**：右侧抽屉支持行内编辑、标签管理、子任务清单（Checklist 进度联动）与评论区。
+- **一键周报与数据导出**：支持按空间与时间窗口预览/复制/下载 **Markdown 团队周报**，以及带 UTF-8 BOM 的 **CSV 任务表**（Excel 直开不乱码）。
+
+### 2. 企业级多级审批与抄送
+- **模板级审批链管控**：管理员可在「审批中心 → 模板管理」中为每个流程模板配置：
+  - **固定审批链（`fixed`）**：后端按模板预配的多级串行审批人与强制抄送人生成流程，完全忽略前端篡改；
+  - **发起人自选（`custom`）**：支持 1–5 级串行审批链，并内置**防自审底线**（普通成员禁止将自己设为审批人）。
+- **抄送（CC）与节点时间线**：审批节点逐级流转，详情抽屉展示完整审批节点时间线（Approval Stepper）与抄送人列表。
+
+### 3. 可视化无代码自动化 & 通知集成
+- **声明式无代码规则引擎**：基于 `Trigger → Condition (AND) → Action` 编排，零服务端任意代码执行风险，内置**防死循环保护**与执行日志：
+  - 支持事件：`task.created/updated/commented`、`flow.created/step_approved/approved/rejected`、`project.created`；
+  - 支持动作：发送站内通知、任务打标签、自动指派成员、审批通过自动创建执行任务、触发指定 Webhook。
+- **实时同步与通用 Webhook**：
+  - 原生 **SSE（`GET /api/events`）** 推送，多人同时操作看板/审批/通知秒级同步，断网自动重连；
+  - 通用 Webhook 内置 **SSRF 内网拦截**、重定向安全校验与 **HMAC-SHA256 签名**（`X-TeamBoard-Signature`）。
+
+### 4. 工程底座与弱网优化
+- **可插拔多数据库接缝**：`internal/store` 通过 `Store` 组合接口 + `store.Register(driver, factory)` + 方言抽象 + 分驱动内嵌迁移实现零侵入切换，默认 **SQLite**（纯 Go `modernc.org/sqlite`，WAL + 多读单写连接池），一行环境变量即可切换 **PostgreSQL**（`pgx/v5/stdlib`）。
+- **弱网与移动端体验**：Go 原生 Gzip 压缩（排除 SSE）、`/assets/*` 强缓存（`immutable`）、Vue 路由懒加载（主包 ~59 kB gzip）、`AbortController` 超时 + 幂等 `GET` 自动重试、移动端底部 Tab 与抽屉适配。
+- **安全与 CI/CD 门禁**：不透明 Session（SHA-256 存库、`HttpOnly; SameSite=Lax`）、bcrypt + 防计时枚举、登录滑动窗口限流（429）、成员停用即时吊销会话、审计日志；CI 集成 Gitleaks 防泄露、`govulncheck`、`-race` 竞态检测、性能回归门禁与真实 PostgreSQL 17 冒烟测试。
+
+---
+
+## 架构概览
+
+```mermaid
+flowchart LR
+    UI["Vue 3 + Tailwind v4 SPA<br/>(embedded via //go:embed)"] -->|HTTP + Gzip / SSE| Router["Go chi/v5 HTTP API"]
+    Router --> Auth["Auth / RBAC / RateLimit"]
+    Router --> Store["Store Seam (组合接口)"]
+    Store --> SQLite["SQLite (WAL 读写分离)"]
+    Store --> PG["PostgreSQL (pgx/v5)"]
+    Router -->|Publish| Bus["EventBus (internal/events)"]
+    Bus --> SSE["SSEBroker (实时推送)"]
+    Bus --> InApp["InAppNotifier (站内通知)"]
+    Bus --> WH["WebhookNotifier (SSRF+HMAC)"]
+    Bus --> Auto["Automation Engine (无代码规则)"]
+```
+
+---
+
+## 性能实测对比（16 并发混合读写压测）
+
+| 实现方案 | 吞吐量 (QPS) | P95 延迟 | 错误率 |
+| :--- | ---: | ---: | ---: |
+| 旧版 Python FastAPI + SQLite（优化后） | 421.8 QPS | 83.7 ms | 0% |
+| **TeamBoard Go `chi` + SQLite WAL 读写分离** | **4,450 – 5,937 QPS** | **3.5 – 3.75 ms** | **0%** |
+
+> CI 内置性能回归门禁（`TestConcurrentMixedLoad`），要求 `QPS >= 1,500` 且 `p95 <= 25 ms`。
+
+---
 
 ## 快速启动
+
+### 方式一：单二进制本地运行（推荐）
 
 ```bash
 # 1. 构建前端并编译 Go 单二进制
 npm --prefix frontend install
 npm --prefix frontend run build
-cd backend && CGO_ENABLED=0 go build -o bin/teamboard ./cmd/server
+cd backend && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/teamboard ./cmd/server
 
 # 2. 启动（默认 SQLite：data/teamboard.db，默认管理员 admin / admin123456）
 ./bin/teamboard serve
@@ -30,9 +80,21 @@ cd backend && CGO_ENABLED=0 go build -o bin/teamboard ./cmd/server
 # 3. 切换为 PostgreSQL（无需重编译）
 DB_DRIVER=postgres DATABASE_URL=postgres://user:pass@127.0.0.1:5432/teamboard?sslmode=disable ./bin/teamboard serve
 
-# 4. 在线热备份（SQLite）
+# 4. 在线热备份（SQLite VACUUM INTO）
 ./bin/teamboard backup backups/teamboard.db
 ```
+
+### 方式二：Docker Compose
+
+```bash
+# SQLite 模式
+docker compose -f deploy/docker-compose.yml up -d --build
+
+# PostgreSQL 模式
+docker compose -f deploy/docker-compose.yml --profile postgres up -d --build
+```
+
+---
 
 ## 目录结构
 
@@ -42,11 +104,14 @@ teamboard/
 │   ├── cmd/server/main.go        # 入口（serve / init / backup / version）
 │   └── internal/
 │       ├── config/               # 环境变量与生产强校验
-│       ├── store/                # 多数据库抽象接缝 + SQLite/PG 实现 + 内嵌迁移
+│       ├── store/                # 多数据库接缝 + SQLite/PG 实现 + 内嵌迁移 (001~004)
 │       ├── auth/                 # bcrypt、限流、Session 与 RBAC 中间件
-│       ├── httpapi/              # chi 路由与业务 API
-│       └── web/                  # embed.FS 托管前端产物
-├── frontend/                     # Vite + Vue 3 SPA
-├── ai-worker/                    # 可选 Python AI 胶水层预留
-└── deploy/                       # Dockerfile、docker-compose.yml（含 PG profile）
+│       ├── events/               # 领域事件总线 EventBus + SSEBroker
+│       ├── notify/               # 可插拔 Notifier 接缝（站内通知 + SSRF/HMAC Webhook）
+│       ├── automation/           # 声明式无代码自动化规则引擎
+│       ├── httpapi/              # chi 路由、业务 API 与 Markdown/CSV 导出
+│       └── web/                  # embed.FS 托管前端静态产物
+├── frontend/                     # Vite + Vue 3 + Tailwind v4 SPA
+├── deploy/                       # Dockerfile、docker-compose.yml（含 PG profile）
+└── .github/workflows/            # CI 门禁（安全/竞态/压测/PG17）与多平台 Release
 ```

@@ -102,6 +102,9 @@ func NewRouter(s *Server) http.Handler {
 
 				// Flows
 				ar.Get("/api/flows/templates", s.handleListFlowTemplates)
+				ar.With(auth.RequirePermission("team:manage")).Post("/api/flows/templates", s.handleCreateFlowTemplate)
+				ar.With(auth.RequirePermission("team:manage")).Put("/api/flows/templates/{id}", s.handleUpdateFlowTemplate)
+				ar.With(auth.RequirePermission("team:manage")).Delete("/api/flows/templates/{id}", s.handleDeleteFlowTemplate)
 				ar.Get("/api/flows/instances", s.handleListFlowInstances)
 				ar.Post("/api/flows/instances", s.handleCreateFlowInstance)
 				ar.Get("/api/flows/instances/{id}", s.handleGetFlowInstance)
@@ -109,6 +112,10 @@ func NewRouter(s *Server) http.Handler {
 				ar.Post("/api/flows/instances/{id}/reject", s.handleFlowAction("reject"))
 				ar.Post("/api/flows/instances/{id}/cancel", s.handleFlowAction("cancel"))
 				ar.Post("/api/flows/instances/{id}/progress", s.handleFlowProgress)
+
+				// Export
+				ar.Get("/api/export/markdown", s.handleExportMarkdown)
+				ar.Get("/api/export/csv", s.handleExportCSV)
 
 				// Notifications
 				ar.Get("/api/notifications", s.handleListNotifications)

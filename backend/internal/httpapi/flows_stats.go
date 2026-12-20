@@ -17,7 +17,9 @@ import (
 
 type flowTemplateResp struct {
 	store.FlowTemplate
-	FormSchema map[string]any `json:"form_schema"`
+	FormSchema       map[string]any          `json:"form_schema"`
+	DefaultApprovers []store.AssigneeSummary `json:"default_approvers"`
+	DefaultCCUsers   []store.AssigneeSummary `json:"default_cc_users"`
 }
 
 type flowInstanceResp struct {
@@ -32,10 +34,45 @@ type flowDetailResp struct {
 	CCUsers []store.AssigneeSummary `json:"cc_users"`
 }
 
-func toTemplateResp(t store.FlowTemplate) flowTemplateResp {
+const defaultCustomFormSchemaJSON = `{"fields":[{"name":"title","label":"申请标题","type":"text","required":true,"maxlength":120},{"name":"due_date","label":"期望日期","type":"date","required":false},{"name":"description","label":"详细说明","type":"textarea","required":false,"maxlength":1000}]}`
+
+func resolveUserSummaries(ids []int64, userMap map[int64]store.AssigneeSummary) []store.AssigneeSummary {
+	out := make([]store.AssigneeSummary, 0, len(ids))
+	seen := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		if id <= 0 || seen[id] {
+			continue
+		}
+		if u, ok := userMap[id]; ok {
+			seen[id] = true
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+func toTemplateResp(t store.FlowTemplate, userMap map[int64]store.AssigneeSummary, adminIDs []int64) flowTemplateResp {
 	schema := map[string]any{"fields": []any{}}
 	_ = json.Unmarshal([]byte(t.FormSchemaJSON), &schema)
-	return flowTemplateResp{FlowTemplate: t, FormSchema: schema}
+	if t.DefaultApproverIDs == nil {
+		t.DefaultApproverIDs = []int64{}
+	}
+	if t.DefaultCCIDs == nil {
+		t.DefaultCCIDs = []int64{}
+	}
+	if t.ApprovalMode == "" {
+		t.ApprovalMode = "custom"
+	}
+	effectiveApprovers := t.DefaultApproverIDs
+	if t.ApprovalMode == "fixed" && len(effectiveApprovers) == 0 && len(adminIDs) > 0 {
+		effectiveApprovers = []int64{adminIDs[0]}
+	}
+	return flowTemplateResp{
+		FlowTemplate:     t,
+		FormSchema:       schema,
+		DefaultApprovers: resolveUserSummaries(effectiveApprovers, userMap),
+		DefaultCCUsers:   resolveUserSummaries(t.DefaultCCIDs, userMap),
+	}
 }
 
 func toInstanceResp(fi store.FlowInstance) flowInstanceResp {
@@ -65,17 +102,319 @@ func toDetailResp(d *store.FlowDetail) flowDetailResp {
 	}
 }
 
+func (s *Server) buildTemplateResp(r *http.Request, tpl store.FlowTemplate) (flowTemplateResp, error) {
+	assignees, err := s.Store.ListAssignees(r.Context())
+	if err != nil {
+		return flowTemplateResp{}, err
+	}
+	adminIDs, err := s.Store.ListActiveAdminIDs(r.Context())
+	if err != nil {
+		return flowTemplateResp{}, err
+	}
+	userMap := make(map[int64]store.AssigneeSummary, len(assignees))
+	for _, a := range assignees {
+		userMap[a.ID] = a
+	}
+	return toTemplateResp(tpl, userMap, adminIDs), nil
+}
+
 func (s *Server) handleListFlowTemplates(w http.ResponseWriter, r *http.Request) {
-	items, err := s.Store.ListFlowTemplates(r.Context())
+	cur := auth.CurrentUser(r.Context())
+	includeAll := r.URL.Query().Get("all") == "1" && auth.HasPermission(cur, "team:manage")
+	var (
+		items []store.FlowTemplate
+		err   error
+	)
+	if includeAll {
+		items, err = s.Store.ListAllFlowTemplates(r.Context())
+	} else {
+		items, err = s.Store.ListFlowTemplates(r.Context())
+	}
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "数据库暂时不可用")
 		return
 	}
+	assignees, err := s.Store.ListAssignees(r.Context())
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "数据库暂时不可用")
+		return
+	}
+	adminIDs, err := s.Store.ListActiveAdminIDs(r.Context())
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "数据库暂时不可用")
+		return
+	}
+	userMap := make(map[int64]store.AssigneeSummary, len(assignees))
+	for _, a := range assignees {
+		userMap[a.ID] = a
+	}
 	out := make([]flowTemplateResp, 0, len(items))
 	for _, t := range items {
-		out = append(out, toTemplateResp(t))
+		out = append(out, toTemplateResp(t, userMap, adminIDs))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": out, "total": len(out)})
+}
+
+type flowTemplateReq struct {
+	Name               *string        `json:"name"`
+	Description        *string        `json:"description"`
+	Icon               *string        `json:"icon"`
+	Color              *string        `json:"color"`
+	EstimatedMinutes   *int           `json:"estimated_minutes"`
+	ApprovalMode       *string        `json:"approval_mode"`
+	DefaultApproverIDs *[]int64       `json:"default_approver_ids"`
+	DefaultCCIDs       *[]int64       `json:"default_cc_ids"`
+	AllowSelfApproval  *bool          `json:"allow_self_approval"`
+	IsActive           *bool          `json:"is_active"`
+	SortOrder          *int           `json:"sort_order"`
+	FormSchema         map[string]any `json:"form_schema"`
+}
+
+func (s *Server) validateTemplateUserIDs(r *http.Request, ids []int64, label string) ([]int64, string, bool) {
+	seen := make(map[int64]bool, len(ids))
+	out := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		if id < 1 {
+			return nil, fmt.Sprintf("无效的%s ID", label), false
+		}
+		if seen[id] {
+			continue
+		}
+		if _, err := s.Store.GetUserByID(r.Context(), id); err != nil {
+			return nil, fmt.Sprintf("%s不存在", label), false
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out, "", true
+}
+
+func (s *Server) handleCreateFlowTemplate(w http.ResponseWriter, r *http.Request) {
+	var req flowTemplateReq
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "请求体格式错误")
+		return
+	}
+	name := ""
+	if req.Name != nil {
+		name = strings.TrimSpace(*req.Name)
+	}
+	if name == "" || len([]rune(name)) > 60 {
+		writeError(w, http.StatusUnprocessableEntity, "模板名称需为 1-60 个字符")
+		return
+	}
+	mode := "custom"
+	if req.ApprovalMode != nil && strings.TrimSpace(*req.ApprovalMode) != "" {
+		mode = strings.TrimSpace(*req.ApprovalMode)
+	}
+	if mode != "fixed" && mode != "custom" {
+		writeError(w, http.StatusUnprocessableEntity, "approval_mode 仅支持 fixed 或 custom")
+		return
+	}
+	var approverIDs []int64
+	if req.DefaultApproverIDs != nil {
+		var msg string
+		var ok bool
+		approverIDs, msg, ok = s.validateTemplateUserIDs(r, *req.DefaultApproverIDs, "默认审批人")
+		if !ok {
+			writeError(w, http.StatusUnprocessableEntity, msg)
+			return
+		}
+	}
+	var ccIDs []int64
+	if req.DefaultCCIDs != nil {
+		var msg string
+		var ok bool
+		ccIDs, msg, ok = s.validateTemplateUserIDs(r, *req.DefaultCCIDs, "默认抄送人")
+		if !ok {
+			writeError(w, http.StatusUnprocessableEntity, msg)
+			return
+		}
+	}
+	desc := ""
+	if req.Description != nil {
+		desc = strings.TrimSpace(*req.Description)
+	}
+	icon := "file-text"
+	if req.Icon != nil && strings.TrimSpace(*req.Icon) != "" {
+		icon = strings.TrimSpace(*req.Icon)
+	}
+	color := "indigo"
+	if req.Color != nil && strings.TrimSpace(*req.Color) != "" {
+		color = strings.TrimSpace(*req.Color)
+	}
+	est := 2
+	if req.EstimatedMinutes != nil && *req.EstimatedMinutes > 0 {
+		est = *req.EstimatedMinutes
+	}
+	sortOrder := 100
+	if req.SortOrder != nil {
+		sortOrder = *req.SortOrder
+	}
+	isActive := true
+	if req.IsActive != nil {
+		isActive = *req.IsActive
+	}
+	allowSelf := false
+	if req.AllowSelfApproval != nil {
+		allowSelf = *req.AllowSelfApproval
+	}
+	schemaJSON := defaultCustomFormSchemaJSON
+	if req.FormSchema != nil {
+		if _, hasFields := req.FormSchema["fields"]; !hasFields {
+			req.FormSchema["fields"] = []any{}
+		}
+		b, err := json.Marshal(req.FormSchema)
+		if err != nil {
+			writeError(w, http.StatusUnprocessableEntity, "表单配置格式错误")
+			return
+		}
+		schemaJSON = string(b)
+	}
+
+	created, err := s.Store.CreateFlowTemplate(r.Context(), &store.FlowTemplate{
+		Name:               name,
+		Description:        desc,
+		Icon:               icon,
+		Color:              color,
+		EstimatedMinutes:   est,
+		FormSchemaJSON:     schemaJSON,
+		IsActive:           isActive,
+		SortOrder:          sortOrder,
+		ApprovalMode:       mode,
+		DefaultApproverIDs: approverIDs,
+		DefaultCCIDs:       ccIDs,
+		AllowSelfApproval:  allowSelf,
+	})
+	if err != nil {
+		if err == store.ErrConflict {
+			writeError(w, http.StatusConflict, "流程模板名称已存在")
+			return
+		}
+		writeError(w, http.StatusServiceUnavailable, "流程模板创建失败")
+		return
+	}
+	s.audit(r, "create_flow_template", "flow_template", fmt.Sprintf("%d", created.ID), created.Name)
+	resp, err := s.buildTemplateResp(r, *created)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "流程模板读取失败")
+		return
+	}
+	writeJSON(w, http.StatusCreated, resp)
+}
+
+func (s *Server) handleUpdateFlowTemplate(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil || id < 1 {
+		writeError(w, http.StatusNotFound, "流程模板不存在")
+		return
+	}
+	existing, err := s.Store.GetFlowTemplate(r.Context(), id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "流程模板不存在")
+		return
+	}
+	var req flowTemplateReq
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "请求体格式错误")
+		return
+	}
+	tpl := *existing
+	if req.Name != nil {
+		name := strings.TrimSpace(*req.Name)
+		if name == "" || len([]rune(name)) > 60 {
+			writeError(w, http.StatusUnprocessableEntity, "模板名称需为 1-60 个字符")
+			return
+		}
+		tpl.Name = name
+	}
+	if req.Description != nil {
+		tpl.Description = strings.TrimSpace(*req.Description)
+	}
+	if req.Icon != nil && strings.TrimSpace(*req.Icon) != "" {
+		tpl.Icon = strings.TrimSpace(*req.Icon)
+	}
+	if req.Color != nil && strings.TrimSpace(*req.Color) != "" {
+		tpl.Color = strings.TrimSpace(*req.Color)
+	}
+	if req.EstimatedMinutes != nil && *req.EstimatedMinutes > 0 {
+		tpl.EstimatedMinutes = *req.EstimatedMinutes
+	}
+	if req.SortOrder != nil {
+		tpl.SortOrder = *req.SortOrder
+	}
+	if req.IsActive != nil {
+		tpl.IsActive = *req.IsActive
+	}
+	if req.AllowSelfApproval != nil {
+		tpl.AllowSelfApproval = *req.AllowSelfApproval
+	}
+	if req.ApprovalMode != nil {
+		mode := strings.TrimSpace(*req.ApprovalMode)
+		if mode != "fixed" && mode != "custom" {
+			writeError(w, http.StatusUnprocessableEntity, "approval_mode 仅支持 fixed 或 custom")
+			return
+		}
+		tpl.ApprovalMode = mode
+	}
+	if req.DefaultApproverIDs != nil {
+		ids, msg, ok := s.validateTemplateUserIDs(r, *req.DefaultApproverIDs, "默认审批人")
+		if !ok {
+			writeError(w, http.StatusUnprocessableEntity, msg)
+			return
+		}
+		tpl.DefaultApproverIDs = ids
+	}
+	if req.DefaultCCIDs != nil {
+		ids, msg, ok := s.validateTemplateUserIDs(r, *req.DefaultCCIDs, "默认抄送人")
+		if !ok {
+			writeError(w, http.StatusUnprocessableEntity, msg)
+			return
+		}
+		tpl.DefaultCCIDs = ids
+	}
+	if req.FormSchema != nil {
+		if _, hasFields := req.FormSchema["fields"]; !hasFields {
+			req.FormSchema["fields"] = []any{}
+		}
+		b, err := json.Marshal(req.FormSchema)
+		if err != nil {
+			writeError(w, http.StatusUnprocessableEntity, "表单配置格式错误")
+			return
+		}
+		tpl.FormSchemaJSON = string(b)
+	}
+
+	updated, err := s.Store.UpdateFlowTemplate(r.Context(), &tpl)
+	if err != nil {
+		if err == store.ErrConflict {
+			writeError(w, http.StatusConflict, "流程模板名称已存在")
+			return
+		}
+		writeError(w, http.StatusServiceUnavailable, "流程模板更新失败")
+		return
+	}
+	s.audit(r, "update_flow_template", "flow_template", fmt.Sprintf("%d", id), updated.Name)
+	resp, err := s.buildTemplateResp(r, *updated)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "流程模板读取失败")
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleDeleteFlowTemplate(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil || id < 1 {
+		writeError(w, http.StatusNotFound, "流程模板不存在")
+		return
+	}
+	if err := s.Store.DeactivateFlowTemplate(r.Context(), id); err != nil {
+		writeError(w, http.StatusNotFound, "流程模板不存在")
+		return
+	}
+	s.audit(r, "deactivate_flow_template", "flow_template", fmt.Sprintf("%d", id), "")
+	writeJSON(w, http.StatusOK, map[string]any{"status": "success", "id": id})
 }
 
 type createFlowReq struct {
@@ -159,6 +498,20 @@ func strVal(m map[string]any, keys ...string) string {
 	return ""
 }
 
+func mergeUniqueIDs(groups ...[]int64) []int64 {
+	seen := make(map[int64]bool)
+	out := make([]int64, 0)
+	for _, g := range groups {
+		for _, id := range g {
+			if id > 0 && !seen[id] {
+				seen[id] = true
+				out = append(out, id)
+			}
+		}
+	}
+	return out
+}
+
 func (s *Server) handleCreateFlowInstance(w http.ResponseWriter, r *http.Request) {
 	var req createFlowReq
 	if err := decodeJSON(r, &req); err != nil {
@@ -170,6 +523,10 @@ func (s *Server) handleCreateFlowInstance(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusNotFound, "流程模板不存在")
 		return
 	}
+	if !tpl.IsActive {
+		writeError(w, http.StatusBadRequest, "该流程模板已停用")
+		return
+	}
 	fd := req.FormData
 	if fd == nil {
 		fd = map[string]any{}
@@ -178,58 +535,102 @@ func (s *Server) handleCreateFlowInstance(w http.ResponseWriter, r *http.Request
 	if title == "" {
 		title = tpl.Name
 	}
+
+	cur := auth.CurrentUser(r.Context())
 	var assigneeID *int64
-	if rawA := strVal(fd, "assignee", "assignee_id"); rawA != "" {
-		parsed, err := strconv.ParseInt(rawA, 10, 64)
-		if err != nil || parsed < 1 {
-			writeError(w, http.StatusUnprocessableEntity, "无效的审批人/负责人")
-			return
-		}
-		assigneeID = &parsed
-	}
-	approverIDs := req.ApproverIDs
-	if len(approverIDs) == 0 {
-		if rawList, ok := fd["approver_ids"]; ok {
-			parsedList, valid := parseIDSlice(rawList)
-			if !valid {
-				writeError(w, http.StatusUnprocessableEntity, "无效的多级审批人列表")
+	var approverIDs []int64
+
+	if tpl.ApprovalMode == "fixed" {
+		// Fixed-mode templates enforce server-configured approvers and ignore client-supplied routing.
+		approverIDs = append(approverIDs, tpl.DefaultApproverIDs...)
+		if len(approverIDs) == 0 {
+			adminIDs, err := s.Store.ListActiveAdminIDs(r.Context())
+			if err != nil {
+				writeError(w, http.StatusServiceUnavailable, "数据库暂时不可用")
 				return
 			}
-			approverIDs = parsedList
+			if len(adminIDs) == 0 {
+				writeError(w, http.StatusBadRequest, "该流程未配置固定审批人且暂无可用管理员")
+				return
+			}
+			approverIDs = []int64{adminIDs[0]}
 		}
-	}
-	for _, aid := range approverIDs {
-		if aid < 1 {
-			writeError(w, http.StatusUnprocessableEntity, "无效的审批人 ID")
-			return
+		for _, aid := range approverIDs {
+			if aid < 1 {
+				writeError(w, http.StatusBadRequest, "模板审批人配置无效")
+				return
+			}
+			if _, err := s.Store.GetUserByID(r.Context(), aid); err != nil {
+				writeError(w, http.StatusBadRequest, "模板配置的审批人不存在")
+				return
+			}
 		}
-		if _, err := s.Store.GetUserByID(r.Context(), aid); err != nil {
-			writeError(w, http.StatusUnprocessableEntity, "审批人不存在")
-			return
-		}
-	}
-	if len(approverIDs) > 0 {
 		first := approverIDs[0]
 		assigneeID = &first
-	} else if assigneeID != nil {
-		if _, err := s.Store.GetUserByID(r.Context(), *assigneeID); err != nil {
-			writeError(w, http.StatusUnprocessableEntity, "审批人/负责人不存在")
-			return
+	} else {
+		if rawA := strVal(fd, "assignee", "assignee_id"); rawA != "" {
+			parsed, err := strconv.ParseInt(rawA, 10, 64)
+			if err != nil || parsed < 1 {
+				writeError(w, http.StatusUnprocessableEntity, "无效的审批人/负责人")
+				return
+			}
+			assigneeID = &parsed
+		}
+		approverIDs = req.ApproverIDs
+		if len(approverIDs) == 0 {
+			if rawList, ok := fd["approver_ids"]; ok {
+				parsedList, valid := parseIDSlice(rawList)
+				if !valid {
+					writeError(w, http.StatusUnprocessableEntity, "无效的多级审批人列表")
+					return
+				}
+				approverIDs = parsedList
+			}
+		}
+		for _, aid := range approverIDs {
+			if aid < 1 {
+				writeError(w, http.StatusUnprocessableEntity, "无效的审批人 ID")
+				return
+			}
+			if _, err := s.Store.GetUserByID(r.Context(), aid); err != nil {
+				writeError(w, http.StatusUnprocessableEntity, "审批人不存在")
+				return
+			}
+		}
+		if len(approverIDs) > 0 {
+			first := approverIDs[0]
+			assigneeID = &first
+		} else if assigneeID != nil {
+			if _, err := s.Store.GetUserByID(r.Context(), *assigneeID); err != nil {
+				writeError(w, http.StatusUnprocessableEntity, "审批人/负责人不存在")
+				return
+			}
+			approverIDs = []int64{*assigneeID}
+		}
+
+		// Anti-self-approval guard for custom-mode templates.
+		if !tpl.AllowSelfApproval && !cur.IsAdmin {
+			for _, aid := range approverIDs {
+				if aid == cur.ID {
+					writeError(w, http.StatusBadRequest, "该流程不允许发起人自审，请选择其他审批人")
+					return
+				}
+			}
 		}
 	}
 
-	ccUserIDs := req.CCUserIDs
-	if len(ccUserIDs) == 0 {
+	clientCC := req.CCUserIDs
+	if len(clientCC) == 0 {
 		if rawCC, ok := fd["cc_user_ids"]; ok {
 			parsedCC, valid := parseIDSlice(rawCC)
 			if !valid {
 				writeError(w, http.StatusUnprocessableEntity, "无效的抄送人列表")
 				return
 			}
-			ccUserIDs = parsedCC
+			clientCC = parsedCC
 		}
 	}
-	for _, uid := range ccUserIDs {
+	for _, uid := range clientCC {
 		if uid < 1 {
 			writeError(w, http.StatusUnprocessableEntity, "无效的抄送人 ID")
 			return
@@ -239,6 +640,7 @@ func (s *Server) handleCreateFlowInstance(w http.ResponseWriter, r *http.Request
 			return
 		}
 	}
+	ccUserIDs := mergeUniqueIDs(tpl.DefaultCCIDs, clientCC)
 
 	priority := strVal(fd, "priority")
 	if priority == "normal" || priority == "" {
@@ -255,7 +657,6 @@ func (s *Server) handleCreateFlowInstance(w http.ResponseWriter, r *http.Request
 		}
 	}
 	rawJSON, _ := json.Marshal(fd)
-	cur := auth.CurrentUser(r.Context())
 
 	detail, err := s.Store.CreateFlowInstance(r.Context(), &store.FlowInstance{
 		TemplateID:   tpl.ID,

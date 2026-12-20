@@ -14,7 +14,7 @@
           <option value="low">低优先级</option>
         </select>
       </div>
-      <div class="flex items-center justify-between sm:justify-end gap-2.5">
+      <div class="flex flex-wrap items-center justify-between sm:justify-end gap-2.5">
         <div class="inline-flex p-1 rounded-xl border text-[13px]" style="background: var(--tb-surface); border-color: var(--tb-border);">
           <button
             type="button"
@@ -29,6 +29,9 @@
             @click="viewMode = 'list'"
           >列表</button>
         </div>
+        <button type="button" class="tb-btn-ghost" @click="exportOpen = true">
+          <Download class="w-4 h-4" />导出周报
+        </button>
         <button type="button" class="tb-btn-primary" @click="openCreate('todo')">
           <Plus class="w-4 h-4" />新建任务
         </button>
@@ -458,14 +461,17 @@
         </button>
       </template>
     </SlideDrawer>
+
+    <ExportReportModal :open="exportOpen" @close="exportOpen = false" />
   </div>
 </template>
 
 <script setup>
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Plus, Search, Trash2, CheckSquare, Square, MessageSquare, X } from 'lucide-vue-next'
+import { Plus, Search, Trash2, CheckSquare, Square, MessageSquare, X, Download } from 'lucide-vue-next'
 import SlideDrawer from '../components/SlideDrawer.vue'
+import ExportReportModal from '../components/ExportReportModal.vue'
 import { apiFetch } from '../api/http'
 import { useAuth } from '../stores/auth'
 import { useProjects } from '../stores/projects'
@@ -486,6 +492,7 @@ const columns = [
 const tasks = ref([])
 const members = ref([])
 const loading = ref(true)
+const exportOpen = ref(false)
 const viewMode = ref('kanban')
 const keyword = ref('')
 const priorityFilter = ref('all')

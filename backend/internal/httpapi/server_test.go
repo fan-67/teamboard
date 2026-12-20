@@ -782,6 +782,15 @@ func TestMilestone2BMultiStepFlowsAndAutomation(t *testing.T) {
 	var rule2 store.AutomationRule
 	_ = json.Unmarshal(rec.Body.Bytes(), &rule2)
 
+	// Configure templates 2 and 3 as custom mode so Milestone 2B can verify arbitrary client-supplied multi-step approvers.
+	for _, tid := range []int64{2, 3} {
+		if rec := doJSON(h, "PUT", fmt.Sprintf("/api/flows/templates/%d", tid), map[string]any{
+			"approval_mode": "custom",
+		}, adminCookie); rec.Code != http.StatusOK {
+			t.Fatalf("configure template %d custom failed: %d %s", tid, rec.Code, rec.Body.String())
+		}
+	}
+
 	// 3. Multi-step 2-approver flow + CC user ("活动审批", template_id=2)
 	rec = doJSON(h, "POST", "/api/flows/instances", map[string]any{
 		"template_id":  2,
@@ -997,5 +1006,247 @@ func TestMilestone2BMultiStepFlowsAndAutomation(t *testing.T) {
 
 	if rec := doJSON(h, "DELETE", fmt.Sprintf("/api/automations/%d", rule1.ID), nil, adminCookie); rec.Code != http.StatusOK {
 		t.Fatalf("delete automation failed: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestMilestone2CTemplateRoutingAndExport(t *testing.T) {
+	_, h, st := newTestServerWithOptions(t, true)
+	adminCookie := loginCookie(t, h, "admin", "admin123456")
+	adminUser, err := st.GetUserByUsername(context.Background(), "admin")
+	if err != nil {
+		t.Fatalf("get admin: %v", err)
+	}
+
+	appID, appCookie := createAndActivateUser(t, h, adminCookie, "m2c_app", "申请同学", "20263001")
+	ap1ID, _ := createAndActivateUser(t, h, adminCookie, "m2c_ap1", "审批老师", "20263002")
+	ccID, _ := createAndActivateUser(t, h, adminCookie, "m2c_cc", "抄送秘书", "20263003")
+
+	// 1. Fixed-mode template ("预算申请", id=3) configured with [ap1ID, adminUser.ID] and default CC [ccID]
+	rec := doJSON(h, "PUT", "/api/flows/templates/3", map[string]any{
+		"approval_mode":        "fixed",
+		"default_approver_ids": []int64{ap1ID, adminUser.ID},
+		"default_cc_ids":       []int64{ccID},
+	}, adminCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update template 3 failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var updatedTpl flowTemplateResp
+	_ = json.Unmarshal(rec.Body.Bytes(), &updatedTpl)
+	if updatedTpl.ApprovalMode != "fixed" || len(updatedTpl.DefaultApprovers) != 2 || len(updatedTpl.DefaultCCUsers) != 1 {
+		t.Fatalf("unexpected enriched template 3: %+v", updatedTpl)
+	}
+
+	// Verify fallback admin preview on fixed template with empty default_approver_ids ("请假申请", id=4)
+	rec = doJSON(h, "GET", "/api/flows/templates", nil, appCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list templates failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var tplList struct {
+		Items []flowTemplateResp `json:"items"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &tplList)
+	var leaveTpl *flowTemplateResp
+	for i := range tplList.Items {
+		if tplList.Items[i].ID == 4 {
+			leaveTpl = &tplList.Items[i]
+			break
+		}
+	}
+	if leaveTpl == nil || leaveTpl.ApprovalMode != "fixed" || len(leaveTpl.DefaultApprovers) != 1 || leaveTpl.DefaultApprovers[0].ID != adminUser.ID {
+		t.Fatalf("expected template 4 fallback admin preview (%d), got %+v", adminUser.ID, leaveTpl)
+	}
+
+	// Applicant submits tampered approver_ids=[appID] and empty cc_user_ids=[] on fixed template 3
+	rec = doJSON(h, "POST", "/api/flows/instances", map[string]any{
+		"template_id":  3,
+		"approver_ids": []int64{appID},
+		"cc_user_ids":  []int64{},
+		"form_data": map[string]any{
+			"title":       "实验耗材预算",
+			"assignee":    fmt.Sprintf("%d", appID),
+			"amount":      "1200",
+			"description": "采购传感器",
+		},
+	}, appCookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create fixed flow failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var fixedFlow flowDetailResp
+	_ = json.Unmarshal(rec.Body.Bytes(), &fixedFlow)
+	if fixedFlow.TotalSteps != 2 || len(fixedFlow.Steps) != 2 ||
+		fixedFlow.Steps[0].ApproverID != ap1ID || fixedFlow.Steps[1].ApproverID != adminUser.ID {
+		t.Fatalf("fixed routing failed to enforce [ap1ID, adminID]: %+v", fixedFlow.Steps)
+	}
+	if fixedFlow.AssigneeID == nil || *fixedFlow.AssigneeID != ap1ID {
+		t.Fatalf("expected current assignee=%d, got %v", ap1ID, fixedFlow.AssigneeID)
+	}
+	if len(fixedFlow.CCUsers) != 1 || fixedFlow.CCUsers[0].ID != ccID {
+		t.Fatalf("expected mandatory default CC user %d, got %+v", ccID, fixedFlow.CCUsers)
+	}
+
+	// 2. Custom-mode template ("任务安排", id=1) anti-self-approval guard
+	rec = doJSON(h, "POST", "/api/flows/instances", map[string]any{
+		"template_id":  1,
+		"approver_ids": []int64{appID},
+		"form_data":    map[string]any{"task_name": "自审测试", "due_date": "2027-06-01"},
+	}, appCookie)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for self-approval via approver_ids, got %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(h, "POST", "/api/flows/instances", map[string]any{
+		"template_id": 1,
+		"form_data": map[string]any{
+			"task_name": "自审测试2",
+			"assignee":  fmt.Sprintf("%d", appID),
+			"due_date":  "2027-06-01",
+		},
+	}, appCookie)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for self-approval via form_data.assignee, got %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(h, "POST", "/api/flows/instances", map[string]any{
+		"template_id":  1,
+		"approver_ids": []int64{ap1ID},
+		"form_data":    map[string]any{"task_name": "正常协同任务", "due_date": "2027-06-01"},
+	}, appCookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for valid custom approver, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 3. Admin Flow Template CRUD
+	if rec := doJSON(h, "POST", "/api/flows/templates", map[string]any{"name": "越权模板"}, appCookie); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for non-admin create template, got %d", rec.Code)
+	}
+	rec = doJSON(h, "POST", "/api/flows/templates", map[string]any{
+		"name":                 "设备采购",
+		"description":          "实验室硬件采购审批",
+		"approval_mode":        "fixed",
+		"default_approver_ids": []int64{ap1ID},
+		"default_cc_ids":       []int64{ccID},
+	}, adminCookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create template failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var customTpl flowTemplateResp
+	_ = json.Unmarshal(rec.Body.Bytes(), &customTpl)
+	if customTpl.Name != "设备采购" || customTpl.ApprovalMode != "fixed" || len(customTpl.DefaultApprovers) != 1 {
+		t.Fatalf("unexpected created template: %+v", customTpl)
+	}
+	fields, _ := customTpl.FormSchema["fields"].([]any)
+	if len(fields) != 3 {
+		t.Fatalf("expected default 3-field schema, got %+v", customTpl.FormSchema)
+	}
+
+	rec = doJSON(h, "PUT", fmt.Sprintf("/api/flows/templates/%d", customTpl.ID), map[string]any{
+		"description":         "更新后的采购流程",
+		"allow_self_approval": true,
+	}, adminCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update custom template failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var patchedTpl flowTemplateResp
+	_ = json.Unmarshal(rec.Body.Bytes(), &patchedTpl)
+	if patchedTpl.Description != "更新后的采购流程" || !patchedTpl.AllowSelfApproval {
+		t.Fatalf("unexpected patched template: %+v", patchedTpl)
+	}
+
+	if rec := doJSON(h, "DELETE", fmt.Sprintf("/api/flows/templates/%d", customTpl.ID), nil, adminCookie); rec.Code != http.StatusOK {
+		t.Fatalf("deactivate template failed: %d %s", rec.Code, rec.Body.String())
+	}
+	// Deactivated template rejected on instance creation
+	if rec := doJSON(h, "POST", "/api/flows/instances", map[string]any{
+		"template_id": customTpl.ID,
+		"form_data":   map[string]any{"title": "已停用测试"},
+	}, appCookie); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on deactivated template, got %d %s", rec.Code, rec.Body.String())
+	}
+	// Admin ?all=1 sees inactive template, normal list hides it
+	rec = doJSON(h, "GET", "/api/flows/templates?all=1", nil, adminCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list all templates failed: %d", rec.Code)
+	}
+	var allTplList struct {
+		Items []flowTemplateResp `json:"items"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &allTplList)
+	foundInactive := false
+	for _, it := range allTplList.Items {
+		if it.ID == customTpl.ID && !it.IsActive {
+			foundInactive = true
+		}
+	}
+	if !foundInactive {
+		t.Fatalf("expected ?all=1 to include deactivated template %d", customTpl.ID)
+	}
+
+	// 4. Markdown & CSV Export
+	if rec := doJSON(h, "POST", "/api/tasks", map[string]any{
+		"title": "已完成导出测试任务", "status": "done", "priority": "high", "tags": []string{"里程碑"},
+	}, adminCookie); rec.Code != http.StatusCreated {
+		t.Fatalf("create done task failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := doJSON(h, "POST", "/api/tasks", map[string]any{
+		"title": "进行中导出测试任务", "status": "doing", "priority": "medium", "progress": 60, "due_date": "2027-07-01",
+	}, adminCookie); rec.Code != http.StatusCreated {
+		t.Fatalf("create doing task failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSON(h, "GET", "/api/export/markdown?preview=1&days=7", nil, adminCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("export markdown preview failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "text/markdown") {
+		t.Fatalf("expected text/markdown, got %q", ct)
+	}
+	if cd := rec.Header().Get("Content-Disposition"); cd != "" {
+		t.Fatalf("preview=1 should not set Content-Disposition, got %q", cd)
+	}
+	mdBody := rec.Body.String()
+	for _, expected := range []string{
+		"# TeamBoard 团队协作周报",
+		"## 概览指标",
+		"## 本期已完成任务",
+		"## 进行中任务",
+		"## 待处理任务",
+		"## 审批动态",
+		"已完成导出测试任务",
+		"进行中导出测试任务",
+	} {
+		if !strings.Contains(mdBody, expected) {
+			t.Fatalf("markdown export missing %q:\n%s", expected, mdBody)
+		}
+	}
+
+	rec = doJSON(h, "GET", "/api/export/markdown", nil, adminCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("export markdown download failed: %d", rec.Code)
+	}
+	if cd := rec.Header().Get("Content-Disposition"); !strings.Contains(cd, "attachment; filename=\"teamboard-report-") {
+		t.Fatalf("expected attachment Content-Disposition, got %q", cd)
+	}
+
+	rec = doJSON(h, "GET", "/api/export/csv", nil, adminCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("export csv failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "text/csv") {
+		t.Fatalf("expected text/csv, got %q", ct)
+	}
+	if cd := rec.Header().Get("Content-Disposition"); !strings.Contains(cd, "attachment; filename=\"teamboard-tasks-") {
+		t.Fatalf("expected csv attachment Content-Disposition, got %q", cd)
+	}
+	csvBytes := rec.Body.Bytes()
+	if !bytes.HasPrefix(csvBytes, []byte{0xEF, 0xBB, 0xBF}) {
+		t.Fatalf("expected UTF-8 BOM prefix on CSV export")
+	}
+	csvBody := string(csvBytes[3:])
+	for _, expected := range []string{
+		"ID,空间ID,标题,状态,优先级,负责人,进度,截止日期,标签,子任务进度,评论数,来源,创建时间,完成时间",
+		"已完成导出测试任务",
+		"进行中导出测试任务",
+	} {
+		if !strings.Contains(csvBody, expected) {
+			t.Fatalf("csv export missing %q:\n%s", expected, csvBody)
+		}
 	}
 }

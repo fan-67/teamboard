@@ -788,40 +788,189 @@ func (s *SQLStore) DeleteTaskSubtask(ctx context.Context, taskID, subtaskID int6
 
 // --- Flows ---
 
-func (s *SQLStore) ListFlowTemplates(ctx context.Context) ([]FlowTemplate, error) {
-	rows, err := s.readDB.QueryContext(ctx, `
-		SELECT id, name, description, icon, color, estimated_minutes, form_schema, is_active, sort_order
-		FROM flow_templates WHERE is_active = 1 ORDER BY sort_order ASC, id ASC`)
+func encodeInt64Slice(items []int64) string {
+	norm := normalizeUniquePositiveIDs(items)
+	if len(norm) == 0 {
+		return "[]"
+	}
+	b, err := json.Marshal(norm)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
+}
+
+func decodeInt64Slice(raw string) []int64 {
+	if strings.TrimSpace(raw) == "" {
+		return []int64{}
+	}
+	var out []int64
+	if err := json.Unmarshal([]byte(raw), &out); err != nil || out == nil {
+		return []int64{}
+	}
+	norm := normalizeUniquePositiveIDs(out)
+	if norm == nil {
+		return []int64{}
+	}
+	return norm
+}
+
+const flowTemplateSelectCols = `id, name, description, icon, color, estimated_minutes, form_schema, is_active, sort_order, approval_mode, default_approver_ids, default_cc_ids, allow_self_approval`
+
+func scanFlowTemplate(scanner interface{ Scan(...any) error }) (*FlowTemplate, error) {
+	var ft FlowTemplate
+	var active, allowSelf int
+	var approversRaw, ccRaw string
+	if err := scanner.Scan(
+		&ft.ID, &ft.Name, &ft.Description, &ft.Icon, &ft.Color, &ft.EstimatedMinutes,
+		&ft.FormSchemaJSON, &active, &ft.SortOrder,
+		&ft.ApprovalMode, &approversRaw, &ccRaw, &allowSelf,
+	); err != nil {
+		return nil, err
+	}
+	ft.IsActive = active != 0
+	ft.AllowSelfApproval = allowSelf != 0
+	if ft.ApprovalMode != "fixed" {
+		ft.ApprovalMode = "custom"
+	}
+	ft.DefaultApproverIDs = decodeInt64Slice(approversRaw)
+	ft.DefaultCCIDs = decodeInt64Slice(ccRaw)
+	return &ft, nil
+}
+
+func (s *SQLStore) queryFlowTemplates(ctx context.Context, where string) ([]FlowTemplate, error) {
+	query := "SELECT " + flowTemplateSelectCols + " FROM flow_templates"
+	if where != "" {
+		query += " " + where
+	}
+	query += " ORDER BY sort_order ASC, id ASC"
+	rows, err := s.readDB.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := make([]FlowTemplate, 0)
 	for rows.Next() {
-		var ft FlowTemplate
-		var active int
-		if err := rows.Scan(&ft.ID, &ft.Name, &ft.Description, &ft.Icon, &ft.Color, &ft.EstimatedMinutes, &ft.FormSchemaJSON, &active, &ft.SortOrder); err != nil {
+		ft, err := scanFlowTemplate(rows)
+		if err != nil {
 			return nil, err
 		}
-		ft.IsActive = active != 0
-		out = append(out, ft)
+		out = append(out, *ft)
 	}
 	return out, rows.Err()
 }
 
+func (s *SQLStore) ListFlowTemplates(ctx context.Context) ([]FlowTemplate, error) {
+	return s.queryFlowTemplates(ctx, "WHERE is_active = 1")
+}
+
+func (s *SQLStore) ListAllFlowTemplates(ctx context.Context) ([]FlowTemplate, error) {
+	return s.queryFlowTemplates(ctx, "")
+}
+
 func (s *SQLStore) GetFlowTemplate(ctx context.Context, id int64) (*FlowTemplate, error) {
-	var ft FlowTemplate
-	var active int
-	err := s.readDB.QueryRowContext(ctx, s.dialect.Rebind(`
-		SELECT id, name, description, icon, color, estimated_minutes, form_schema, is_active, sort_order
-		FROM flow_templates WHERE id = ? AND is_active = 1`), id).Scan(
-		&ft.ID, &ft.Name, &ft.Description, &ft.Icon, &ft.Color, &ft.EstimatedMinutes, &ft.FormSchemaJSON, &active, &ft.SortOrder,
-	)
+	row := s.readDB.QueryRowContext(ctx, s.dialect.Rebind(
+		"SELECT "+flowTemplateSelectCols+" FROM flow_templates WHERE id = ?"), id)
+	ft, err := scanFlowTemplate(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
-	ft.IsActive = active != 0
-	return &ft, err
+	return ft, err
+}
+
+func (s *SQLStore) CreateFlowTemplate(ctx context.Context, tpl *FlowTemplate) (*FlowTemplate, error) {
+	icon := tpl.Icon
+	if icon == "" {
+		icon = "folder"
+	}
+	color := tpl.Color
+	if color == "" {
+		color = "indigo"
+	}
+	est := tpl.EstimatedMinutes
+	if est <= 0 {
+		est = 2
+	}
+	schema := tpl.FormSchemaJSON
+	if strings.TrimSpace(schema) == "" {
+		schema = `{"fields":[]}`
+	}
+	mode := tpl.ApprovalMode
+	if mode != "fixed" {
+		mode = "custom"
+	}
+	id, err := s.insertAndID(ctx, s.writeDB, `
+		INSERT INTO flow_templates (name, description, icon, color, estimated_minutes, form_schema, is_active, sort_order, approval_mode, default_approver_ids, default_cc_ids, allow_self_approval)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		tpl.Name, tpl.Description, icon, color, est, schema,
+		boolToInt(tpl.IsActive), tpl.SortOrder, mode,
+		encodeInt64Slice(tpl.DefaultApproverIDs), encodeInt64Slice(tpl.DefaultCCIDs), boolToInt(tpl.AllowSelfApproval),
+	)
+	if err != nil {
+		if s.dialect.IsUniqueViolation(err) {
+			return nil, ErrConflict
+		}
+		return nil, err
+	}
+	return s.GetFlowTemplate(ctx, id)
+}
+
+func (s *SQLStore) UpdateFlowTemplate(ctx context.Context, tpl *FlowTemplate) (*FlowTemplate, error) {
+	mode := tpl.ApprovalMode
+	if mode != "fixed" {
+		mode = "custom"
+	}
+	res, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind(`
+		UPDATE flow_templates
+		SET name = ?, description = ?, icon = ?, color = ?, estimated_minutes = ?,
+		    form_schema = ?, is_active = ?, sort_order = ?,
+		    approval_mode = ?, default_approver_ids = ?, default_cc_ids = ?, allow_self_approval = ?
+		WHERE id = ?`),
+		tpl.Name, tpl.Description, tpl.Icon, tpl.Color, tpl.EstimatedMinutes,
+		tpl.FormSchemaJSON, boolToInt(tpl.IsActive), tpl.SortOrder,
+		mode, encodeInt64Slice(tpl.DefaultApproverIDs), encodeInt64Slice(tpl.DefaultCCIDs), boolToInt(tpl.AllowSelfApproval),
+		tpl.ID,
+	)
+	if err != nil {
+		if s.dialect.IsUniqueViolation(err) {
+			return nil, ErrConflict
+		}
+		return nil, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return nil, ErrNotFound
+	}
+	return s.GetFlowTemplate(ctx, tpl.ID)
+}
+
+func (s *SQLStore) DeactivateFlowTemplate(ctx context.Context, id int64) error {
+	res, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind("UPDATE flow_templates SET is_active = 0 WHERE id = ?"), id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *SQLStore) ListActiveAdminIDs(ctx context.Context) ([]int64, error) {
+	rows, err := s.readDB.QueryContext(ctx, "SELECT id FROM users WHERE is_active = 1 AND is_admin = 1 ORDER BY id ASC")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]int64, 0)
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
 }
 
 const flowSelectSQL = `

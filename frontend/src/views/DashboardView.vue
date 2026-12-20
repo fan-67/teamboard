@@ -6,12 +6,15 @@
         <h2 class="text-xl sm:text-2xl font-semibold tracking-tight">{{ greeting }}，{{ user?.name || '成员' }}</h2>
         <p class="text-[13.5px]" style="color: var(--tb-text-muted);">{{ todayLabel }} · 掌握团队待办审批与任务进展</p>
       </div>
-      <div class="flex items-center gap-2.5">
-        <router-link to="/tasks?create=1" class="tb-btn-primary">
-          <Plus class="w-4 h-4" />新建任务
-        </router-link>
+      <div class="flex flex-wrap items-center gap-2.5">
+        <button type="button" class="tb-btn-ghost" @click="exportOpen = true">
+          <Download class="w-4 h-4" />导出周报
+        </button>
         <router-link to="/flows" class="tb-btn-ghost">
           <GitPullRequestArrow class="w-4 h-4" />发起流程
+        </router-link>
+        <router-link to="/tasks?create=1" class="tb-btn-primary">
+          <Plus class="w-4 h-4" />新建任务
         </router-link>
       </div>
     </div>
@@ -151,6 +154,8 @@
         </router-link>
       </div>
     </section>
+
+    <ExportReportModal :open="exportOpen" @close="exportOpen = false" />
   </div>
 </template>
 
@@ -158,8 +163,9 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import {
   Plus, ArrowRight, Clock, KanbanSquare, CheckCircle2, AlertTriangle,
-  GitPullRequestArrow, Users, Calendar, Wallet, FileText, Package, ClipboardList,
+  GitPullRequestArrow, Users, Calendar, Wallet, FileText, Package, ClipboardList, Download,
 } from 'lucide-vue-next'
+import ExportReportModal from '../components/ExportReportModal.vue'
 import { apiFetch } from '../api/http'
 import { useAuth } from '../stores/auth'
 import { useRealtime } from '../stores/realtime'
@@ -174,6 +180,7 @@ const stats = ref({
 })
 const todos = ref([])
 const templates = ref([])
+const exportOpen = ref(false)
 
 const greeting = computed(() => {
   const h = new Date().getHours()
