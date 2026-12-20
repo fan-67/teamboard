@@ -27,7 +27,11 @@ ENV APP_ENV=production \
     HOST=0.0.0.0 \
     PORT=8000 \
     DB_DRIVER=sqlite \
-    SQLITE_DB_PATH=/app/data/teamboard.db
+    SQLITE_DB_PATH=/app/data/teamboard.db \
+    BACKUP_ENABLED=true \
+    BACKUP_DIR=/app/backups \
+    BACKUP_INTERVAL_HOURS=24 \
+    BACKUP_RETAIN_DAYS=14
 
 VOLUME ["/app/data"]
 EXPOSE 8000

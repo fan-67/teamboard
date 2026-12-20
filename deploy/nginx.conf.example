@@ -1,0 +1,38 @@
+server {
+    listen 80;
+    server_name teamboard.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name teamboard.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/teamboard.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/teamboard.example.com/privkey.pem;
+
+    client_max_body_size 16m;
+
+    # SSE real-time stream: disable buffering and keep connection alive
+    location = /api/events {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 3600s;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}

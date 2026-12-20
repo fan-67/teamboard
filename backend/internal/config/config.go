@@ -25,6 +25,10 @@ type Config struct {
 	SQLiteReadConns      int
 	PGMaxConns           int
 	AllowPrivateWebhooks bool
+	BackupEnabled        bool
+	BackupDir            string
+	BackupIntervalHours  int
+	BackupRetainDays     int
 }
 
 func (c Config) IsProduction() bool {
@@ -75,6 +79,22 @@ func Load() (Config, error) {
 		}
 		allowPrivateWebhooks = b
 	}
+	backupEnabled := true
+	if raw := strings.TrimSpace(os.Getenv("BACKUP_ENABLED")); raw != "" {
+		b, err := strconv.ParseBool(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("invalid BACKUP_ENABLED %q: %w", raw, err)
+		}
+		backupEnabled = b
+	}
+	backupIntervalHours, err := envInt("BACKUP_INTERVAL_HOURS", 24)
+	if err != nil {
+		return Config{}, err
+	}
+	backupRetainDays, err := envInt("BACKUP_RETAIN_DAYS", 14)
+	if err != nil {
+		return Config{}, err
+	}
 
 	driver := strings.ToLower(strings.TrimSpace(envOr("DB_DRIVER", "")))
 	dbURL := strings.TrimSpace(os.Getenv("DATABASE_URL"))
@@ -101,6 +121,10 @@ func Load() (Config, error) {
 		SQLiteReadConns:      sqliteReadConns,
 		PGMaxConns:           pgMaxConns,
 		AllowPrivateWebhooks: allowPrivateWebhooks,
+		BackupEnabled:        backupEnabled,
+		BackupDir:            envOr("BACKUP_DIR", "backups"),
+		BackupIntervalHours:  backupIntervalHours,
+		BackupRetainDays:     backupRetainDays,
 	}
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
@@ -115,6 +139,12 @@ func (c Config) Validate() error {
 	}
 	if c.SessionTTLHours < 1 {
 		return fmt.Errorf("invalid SESSION_TTL_HOURS %d", c.SessionTTLHours)
+	}
+	if c.BackupIntervalHours < 1 {
+		return fmt.Errorf("invalid BACKUP_INTERVAL_HOURS %d", c.BackupIntervalHours)
+	}
+	if c.BackupRetainDays < 1 {
+		return fmt.Errorf("invalid BACKUP_RETAIN_DAYS %d", c.BackupRetainDays)
 	}
 	if c.DBDriver == "postgres" && c.DatabaseURL == "" {
 		return fmt.Errorf("DATABASE_URL is required when DB_DRIVER=postgres")

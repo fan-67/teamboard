@@ -22,6 +22,7 @@ import (
 
 	"teamboard/internal/auth"
 	"teamboard/internal/automation"
+	"teamboard/internal/backup"
 	"teamboard/internal/config"
 	"teamboard/internal/events"
 	"teamboard/internal/notify"
@@ -77,8 +78,27 @@ func newTestServerWithOptions(t *testing.T, allowPrivateWebhooks bool) (*Server,
 	bus.Subscribe("notify", dispatcher.HandleEvent)
 	bus.Subscribe("automation", autoEngine.HandleEvent)
 
+	backupDir := filepath.Join(t.TempDir(), "backups")
+	cfg := config.Config{
+		AppEnv:               "development",
+		DBDriver:             "sqlite",
+		AllowPrivateWebhooks: allowPrivateWebhooks,
+		BackupEnabled:        true,
+		BackupDir:            backupDir,
+		BackupIntervalHours:  24,
+		BackupRetainDays:     14,
+	}
+	backupMgr := &backup.Manager{
+		Store:         st,
+		Dir:           backupDir,
+		Enabled:       cfg.BackupEnabled,
+		IntervalHours: cfg.BackupIntervalHours,
+		RetainDays:    cfg.BackupRetainDays,
+		Logger:        logger,
+	}
+
 	srv := &Server{
-		Cfg:   config.Config{AppEnv: "development", DBDriver: "sqlite", AllowPrivateWebhooks: allowPrivateWebhooks},
+		Cfg:   cfg,
 		Store: st,
 		Auth: &auth.Manager{
 			Store:      st,
@@ -90,6 +110,7 @@ func newTestServerWithOptions(t *testing.T, allowPrivateWebhooks bool) (*Server,
 		Notify:     dispatcher,
 		Webhook:    webhookNotifier,
 		Automation: autoEngine,
+		Backup:     backupMgr,
 	}
 	return srv, NewRouter(srv), st
 }
@@ -1277,8 +1298,26 @@ func newEmptyTestServer(t *testing.T) (*Server, http.Handler, store.Store) {
 	bus.Subscribe("notify", dispatcher.HandleEvent)
 	bus.Subscribe("automation", autoEngine.HandleEvent)
 
+	backupDir := filepath.Join(t.TempDir(), "backups")
+	cfg := config.Config{
+		AppEnv:              "development",
+		DBDriver:            "sqlite",
+		BackupEnabled:       true,
+		BackupDir:           backupDir,
+		BackupIntervalHours: 24,
+		BackupRetainDays:    14,
+	}
+	backupMgr := &backup.Manager{
+		Store:         st,
+		Dir:           backupDir,
+		Enabled:       cfg.BackupEnabled,
+		IntervalHours: cfg.BackupIntervalHours,
+		RetainDays:    cfg.BackupRetainDays,
+		Logger:        logger,
+	}
+
 	srv := &Server{
-		Cfg:   config.Config{AppEnv: "development", DBDriver: "sqlite"},
+		Cfg:   cfg,
 		Store: st,
 		Auth: &auth.Manager{
 			Store:      st,
@@ -1290,6 +1329,7 @@ func newEmptyTestServer(t *testing.T) (*Server, http.Handler, store.Store) {
 		Notify:     dispatcher,
 		Webhook:    webhookNotifier,
 		Automation: autoEngine,
+		Backup:     backupMgr,
 	}
 	return srv, NewRouter(srv), st
 }
@@ -1450,5 +1490,142 @@ func TestFirstRunSetupAndAdminRBAC(t *testing.T) {
 		if rec := doJSON(h, "GET", path, nil, leadCookie); rec.Code != http.StatusOK {
 			t.Fatalf("GET %s expected 200 for 负责人, got %d %s", path, rec.Code, rec.Body.String())
 		}
+	}
+}
+
+func TestAdminBackupFlow(t *testing.T) {
+	_, h, _ := newTestServer(t)
+	adminCookie := loginCookie(t, h, "admin", "admin123456")
+
+	// Create a non-admin member
+	rec := doJSON(h, "POST", "/api/users", map[string]string{
+		"username": "member_bk", "name": "普通成员", "role": "成员", "student_id": "20268801",
+	}, adminCookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create member failed: %d %s", rec.Code, rec.Body.String())
+	}
+	memberCookie := loginCookie(t, h, "member_bk", "tb@20268801")
+	rec = doJSON(h, "POST", "/api/users/change-password", map[string]string{
+		"old_password": "tb@20268801", "new_password": "MemberPass!123",
+	}, memberCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("member change password failed: %d %s", rec.Code, rec.Body.String())
+	}
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == auth.SessionCookieName {
+			memberCookie = c
+		}
+	}
+
+	// Non-admin user gets 403 on /api/admin/backups
+	for _, ep := range []struct {
+		method string
+		path   string
+	}{
+		{"GET", "/api/admin/backups"},
+		{"POST", "/api/admin/backups"},
+		{"GET", "/api/admin/backups/teamboard-test.db/download"},
+		{"DELETE", "/api/admin/backups/teamboard-test.db"},
+	} {
+		if rec := doJSON(h, ep.method, ep.path, nil, memberCookie); rec.Code != http.StatusForbidden {
+			t.Fatalf("%s %s expected 403 for non-admin, got %d %s", ep.method, ep.path, rec.Code, rec.Body.String())
+		}
+	}
+
+	// 1. Admin GET /api/admin/backups -> 200, supported: true
+	rec = doJSON(h, "GET", "/api/admin/backups", nil, adminCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/admin/backups failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var listResp struct {
+		Supported     bool              `json:"supported"`
+		Driver        string            `json:"driver"`
+		Enabled       bool              `json:"enabled"`
+		IntervalHours int               `json:"interval_hours"`
+		RetainDays    int               `json:"retain_days"`
+		Dir           string            `json:"dir"`
+		Items         []backup.FileInfo `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &listResp); err != nil {
+		t.Fatalf("unmarshal listResp: %v", err)
+	}
+	if !listResp.Supported || listResp.Driver != "sqlite" || !listResp.Enabled || listResp.IntervalHours != 24 || listResp.RetainDays != 14 {
+		t.Fatalf("unexpected backup status: %+v", listResp)
+	}
+	if len(listResp.Items) != 0 {
+		t.Fatalf("expected 0 initial backups, got %d", len(listResp.Items))
+	}
+
+	// 2. Admin POST /api/admin/backups -> 201
+	rec = doJSON(h, "POST", "/api/admin/backups", nil, adminCookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST /api/admin/backups failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var created backup.FileInfo
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("unmarshal created backup: %v", err)
+	}
+	if !strings.HasPrefix(created.Name, "teamboard-") || !strings.HasSuffix(created.Name, ".db") || created.Size <= 0 || created.CreatedAt == "" {
+		t.Fatalf("unexpected created backup info: %+v", created)
+	}
+
+	// List now includes created backup
+	rec = doJSON(h, "GET", "/api/admin/backups", nil, adminCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/admin/backups after create failed: %d", rec.Code)
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &listResp)
+	if len(listResp.Items) != 1 || listResp.Items[0].Name != created.Name {
+		t.Fatalf("expected created backup in list, got %+v", listResp.Items)
+	}
+
+	// 3. Admin GET /api/admin/backups/{name}/download -> 200, SQLite header
+	rec = doJSON(h, "GET", "/api/admin/backups/"+created.Name+"/download", nil, adminCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("download backup failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/octet-stream" {
+		t.Fatalf("expected Content-Type application/octet-stream, got %q", ct)
+	}
+	if cd := rec.Header().Get("Content-Disposition"); !strings.Contains(cd, created.Name) {
+		t.Fatalf("expected Content-Disposition with %q, got %q", created.Name, cd)
+	}
+	bodyBytes := rec.Body.Bytes()
+	if len(bodyBytes) < 16 || !strings.HasPrefix(string(bodyBytes), "SQLite format 3") {
+		t.Fatalf("expected valid SQLite file header, got len=%d prefix=%q", len(bodyBytes), string(bodyBytes[:min(16, len(bodyBytes))]))
+	}
+
+	// 4. Path traversal attempts -> 400 or 404
+	for _, ep := range []struct {
+		method string
+		path   string
+	}{
+		{"GET", "/api/admin/backups/../etc/passwd/download"},
+		{"GET", "/api/admin/backups/..%2Fetc%2Fpasswd/download"},
+		{"GET", "/api/admin/backups/not-a-backup.txt/download"},
+		{"DELETE", "/api/admin/backups/../etc/passwd"},
+		{"DELETE", "/api/admin/backups/..%2Fetc%2Fpasswd"},
+	} {
+		rec = doJSON(h, ep.method, ep.path, nil, adminCookie)
+		if rec.Code != http.StatusBadRequest && rec.Code != http.StatusNotFound {
+			t.Fatalf("%s %s expected 400/404 for path traversal, got %d %s", ep.method, ep.path, rec.Code, rec.Body.String())
+		}
+	}
+
+	// 5. Admin DELETE /api/admin/backups/{name} -> 200
+	rec = doJSON(h, "DELETE", "/api/admin/backups/"+created.Name, nil, adminCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("DELETE /api/admin/backups/%s failed: %d %s", created.Name, rec.Code, rec.Body.String())
+	}
+	var delResp map[string]string
+	_ = json.Unmarshal(rec.Body.Bytes(), &delResp)
+	if delResp["status"] != "success" || delResp["name"] != created.Name {
+		t.Fatalf("unexpected delete response: %+v", delResp)
+	}
+
+	// Downloading deleted backup -> 404
+	rec = doJSON(h, "GET", "/api/admin/backups/"+created.Name+"/download", nil, adminCookie)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 after delete, got %d", rec.Code)
 	}
 }

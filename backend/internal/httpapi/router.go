@@ -15,6 +15,7 @@ import (
 
 	"teamboard/internal/auth"
 	"teamboard/internal/automation"
+	"teamboard/internal/backup"
 	"teamboard/internal/config"
 	"teamboard/internal/events"
 	"teamboard/internal/notify"
@@ -22,7 +23,7 @@ import (
 	"teamboard/internal/web"
 )
 
-const Version = "0.2.0"
+const Version = "0.2.1"
 
 // Server holds shared dependencies for HTTP handlers.
 type Server struct {
@@ -35,6 +36,7 @@ type Server struct {
 	Notify     *notify.Dispatcher
 	Webhook    *notify.WebhookNotifier
 	Automation *automation.Engine
+	Backup     *backup.Manager
 	setupMu    sync.Mutex
 }
 
@@ -144,6 +146,12 @@ func NewRouter(s *Server) http.Handler {
 				ar.Get("/api/stats/dashboard", s.handleDashboardStats)
 				ar.With(auth.RequireAdmin).Get("/api/admin/stats", s.handleAdminStats)
 				ar.With(auth.RequireAdmin).Get("/api/audit", s.handleListAuditLogs)
+
+				// Backups
+				ar.With(auth.RequireAdmin).Get("/api/admin/backups", s.handleListBackups)
+				ar.With(auth.RequireAdmin).Post("/api/admin/backups", s.handleCreateBackup)
+				ar.With(auth.RequireAdmin).Get("/api/admin/backups/{name}/download", s.handleDownloadBackup)
+				ar.With(auth.RequireAdmin).Delete("/api/admin/backups/{name}", s.handleDeleteBackup)
 			})
 		})
 	})

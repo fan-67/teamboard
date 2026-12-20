@@ -14,6 +14,7 @@ import (
 
 	"teamboard/internal/auth"
 	"teamboard/internal/automation"
+	"teamboard/internal/backup"
 	"teamboard/internal/config"
 	"teamboard/internal/events"
 	"teamboard/internal/httpapi"
@@ -92,6 +93,18 @@ func main() {
 	bus.Subscribe("notify", dispatcher.HandleEvent)
 	bus.Subscribe("automation", autoEngine.HandleEvent)
 
+	backupMgr := &backup.Manager{
+		Store:         st,
+		Dir:           cfg.BackupDir,
+		Enabled:       cfg.BackupEnabled,
+		IntervalHours: cfg.BackupIntervalHours,
+		RetainDays:    cfg.BackupRetainDays,
+		Logger:        logger,
+	}
+	backupCtx, cancelBackup := context.WithCancel(context.Background())
+	defer cancelBackup()
+	backupMgr.Start(backupCtx)
+
 	srv := &httpapi.Server{
 		Cfg:   cfg,
 		Store: st,
@@ -106,6 +119,7 @@ func main() {
 		Notify:     dispatcher,
 		Webhook:    webhookNotifier,
 		Automation: autoEngine,
+		Backup:     backupMgr,
 	}
 
 	httpServer := &http.Server{
@@ -130,10 +144,12 @@ func main() {
 
 	select {
 	case err := <-errCh:
+		cancelBackup()
 		logger.Error("server error", "err", err)
 		os.Exit(1)
 	case sig := <-sigCh:
 		logger.Info("shutting down", "signal", sig.String())
+		cancelBackup()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = httpServer.Shutdown(shutdownCtx)

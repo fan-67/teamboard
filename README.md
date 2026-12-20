@@ -35,6 +35,7 @@
 ### 4. 工程底座与弱网优化
 - **可插拔多数据库接缝**：`internal/store` 通过 `Store` 组合接口 + `store.Register(driver, factory)` + 方言抽象 + 分驱动内嵌迁移实现零侵入切换，默认 **SQLite**（纯 Go `modernc.org/sqlite`，WAL + 多读单写连接池），一行环境变量即可切换 **PostgreSQL**（`pgx/v5/stdlib`）。
 - **弱网与移动端体验**：Go 原生 Gzip 压缩（排除 SSE）、`/assets/*` 强缓存（`immutable`）、Vue 路由懒加载（主包 ~59 kB gzip）、`AbortController` 超时 + 幂等 `GET` 自动重试、移动端底部 Tab 与抽屉适配。
+- **内置自动热备份 & Linux 生产运维套件**：主进程内置 SQLite 定时在线热备份（`VACUUM INTO`，默认每 24 小时备份、自动清理 14 天前旧快照）与管理后台一键手动备份/下载；`deploy/` 开箱提供 `systemd` 加固配置、`Caddyfile`、`nginx.conf`（已适配 SSE）与完整部署手册。
 - **安全与 CI/CD 门禁**：不透明 Session（SHA-256 存库、`HttpOnly; SameSite=Lax`）、bcrypt + 防计时枚举、登录滑动窗口限流（429）、成员停用即时吊销会话、审计日志；CI 集成 Gitleaks 防泄露、`govulncheck`、`-race` 竞态检测、性能回归门禁与真实 PostgreSQL 17 冒烟测试。
 
 ---
@@ -99,7 +100,7 @@ SECRET_KEY="$(openssl rand -hex 32)" \
 docker compose -f deploy/docker-compose.yml --profile postgres up -d --build
 ```
 
-> 生产 HTTPS 建议前置 Caddy 或 Nginx 反向代理；若使用 SSE 实时同步，Nginx 请为 `/api/events` 配置 `proxy_buffering off;`。
+> 完整 Linux 生产部署（`systemd` 安全加固、Caddy 自动 HTTPS、Nginx SSE 反代与 SQLite/PG 灾难恢复）见 [deploy/DEPLOYMENT.md](deploy/DEPLOYMENT.md)。
 
 ### 方式三：源码构建与运维命令
 
@@ -141,4 +142,10 @@ teamboard/
 - [ ] 内置飞书 / 钉钉 / 企业微信通知渠道插件（基于 `internal/notify.Notifier` 接缝）
 - [ ] 任务附件上传与预览
 - [ ] 日历 / 时间轴视图
-- [ ] 开源协议（MIT）与在线 Demo 截图补充
+- [ ] 在线 Demo 截图补充
+
+---
+
+## 开源协议
+
+本项目采用 **[GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE)** 协议开源。

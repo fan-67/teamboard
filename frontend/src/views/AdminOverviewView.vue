@@ -8,8 +8,8 @@
           查看团队成员、项目空间、审批流程与集成自动化运行状态。
         </p>
       </div>
-      <button type="button" class="tb-btn-ghost !py-1.5 !px-3 text-xs self-start sm:self-center" :disabled="loading" @click="loadStats">
-        <RefreshCw class="w-3.5 h-3.5" :class="loading ? 'animate-spin' : ''" />
+      <button type="button" class="tb-btn-ghost !py-1.5 !px-3 text-xs self-start sm:self-center" :disabled="loading || backupLoading" @click="refreshAll">
+        <RefreshCw class="w-3.5 h-3.5" :class="loading || backupLoading ? 'animate-spin' : ''" />
         <span>刷新数据</span>
       </button>
     </div>
@@ -79,6 +79,110 @@
           </router-link>
         </div>
       </div>
+
+      <!-- Data Backup & Auto-Rotation -->
+      <section class="tb-card overflow-hidden">
+        <div
+          class="px-4 py-3.5 sm:px-5 sm:py-4 border-b flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+          style="border-color: var(--tb-border);"
+        >
+          <div class="flex items-start sm:items-center gap-3 min-w-0">
+            <span
+              class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+              style="background: var(--tb-info-soft); color: var(--tb-info);"
+            >
+              <Database class="w-4 h-4" />
+            </span>
+            <div class="min-w-0">
+              <h3 class="text-[14px] font-semibold tracking-tight">数据备份与自动轮转</h3>
+              <p class="text-xs mt-0.5 truncate" style="color: var(--tb-text-muted);">
+                <template v-if="backupLoaded && backupState.supported && backupState.dir">
+                  备份目录：<span class="font-mono">{{ backupState.dir }}</span>
+                </template>
+                <template v-else>
+                  支持 SQLite 在线热备份、快照下载与按保留天数自动清理。
+                </template>
+              </p>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5 self-start lg:self-center">
+            <span
+              v-if="backupLoaded"
+              class="inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-full"
+              :style="backupStatusStyle"
+            >
+              <span
+                class="w-1.5 h-1.5 rounded-full shrink-0"
+                :style="{ backgroundColor: backupStatusDot }"
+              />
+              <span>{{ backupStatusText }}</span>
+            </span>
+
+            <button
+              v-if="!backupLoaded || backupState.supported"
+              type="button"
+              class="tb-btn-primary !py-1.5 !px-3 text-xs"
+              :disabled="backupLoading || creatingBackup || !backupState.supported"
+              @click="triggerBackup"
+            >
+              <RefreshCw v-if="creatingBackup" class="w-3.5 h-3.5 animate-spin" />
+              <HardDrive v-else class="w-3.5 h-3.5" />
+              <span>{{ creatingBackup ? '备份中…' : '立即热备份' }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div v-if="backupLoading && !backupLoaded" class="py-10 text-center text-xs" style="color: var(--tb-text-muted);">
+          正在读取备份状态…
+        </div>
+
+        <div v-else-if="!backupState.supported" class="px-4 py-6 sm:px-5 text-xs" style="color: var(--tb-text-muted);">
+          当前为 {{ backupState.driver || 'PostgreSQL' }} 模式，内置热备份与自动轮转仅适用于 SQLite，请使用 <span class="font-mono">pg_dump</span> 执行数据库备份。
+        </div>
+
+        <div v-else-if="backupState.items.length === 0" class="px-4 py-8 sm:px-5 text-center text-xs" style="color: var(--tb-text-muted);">
+          暂无备份文件，点击「立即热备份」创建第一份快照，系统也会按计划自动备份
+        </div>
+
+        <div v-else class="divide-y" style="border-color: var(--tb-border);">
+          <div
+            v-for="item in backupState.items"
+            :key="item.name"
+            class="px-4 py-3 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-[var(--tb-subtle)] transition-colors"
+          >
+            <div class="min-w-0 space-y-1">
+              <div class="font-mono text-xs font-medium truncate" style="color: var(--tb-text);">
+                {{ item.name }}
+              </div>
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono tabular-nums" style="color: var(--tb-text-muted);">
+                <span>{{ formatSize(item.size) }}</span>
+                <span>{{ formatTime(item.created_at) }}</span>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2 shrink-0 self-end sm:self-center">
+              <a
+                :href="`/api/admin/backups/${encodeURIComponent(item.name)}/download`"
+                download
+                class="tb-btn-ghost !py-1 !px-2.5 text-xs"
+              >
+                <Download class="w-3.5 h-3.5" />
+                <span>下载</span>
+              </a>
+              <button
+                type="button"
+                class="tb-btn-danger !py-1 !px-2.5 text-xs"
+                :disabled="deletingName === item.name"
+                @click="deleteBackup(item)"
+              >
+                <Trash2 class="w-3.5 h-3.5" />
+                <span>{{ deletingName === item.name ? '删除中…' : '删除' }}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
     </template>
   </div>
 </template>
@@ -87,7 +191,7 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import {
   Users, Layers, FileCheck2, KanbanSquare, Zap, Webhook, ShieldCheck,
-  RefreshCw, ArrowUpRight,
+  RefreshCw, ArrowUpRight, Database, HardDrive, Download, Trash2,
 } from 'lucide-vue-next'
 import { apiFetch } from '../api/http'
 import { useAuth } from '../stores/auth'
@@ -95,6 +199,20 @@ import { useAuth } from '../stores/auth'
 const { showToast } = useAuth()
 const loading = ref(false)
 const loaded = ref(false)
+
+const backupLoading = ref(false)
+const backupLoaded = ref(false)
+const creatingBackup = ref(false)
+const deletingName = ref('')
+const backupState = reactive({
+  supported: true,
+  driver: 'sqlite',
+  enabled: false,
+  interval_hours: 24,
+  retain_days: 14,
+  dir: '',
+  items: [],
+})
 
 const stats = reactive({
   total_users: 0,
@@ -190,6 +308,100 @@ const quickEntries = computed(() => [
   },
 ])
 
+const backupStatusText = computed(() => {
+  if (!backupState.supported) {
+    return '当前为 PostgreSQL 模式，请使用 pg_dump 备份'
+  }
+  if (backupState.enabled) {
+    return `自动备份已开启 · 每 ${backupState.interval_hours} 小时 · 保留 ${backupState.retain_days} 天`
+  }
+  return `自动备份未开启 · 保留 ${backupState.retain_days} 天`
+})
+
+const backupStatusStyle = computed(() => {
+  if (!backupState.supported) {
+    return { background: 'var(--tb-warning-soft)', color: 'var(--tb-warning)' }
+  }
+  if (backupState.enabled) {
+    return { background: 'var(--tb-success-soft)', color: 'var(--tb-success)' }
+  }
+  return { background: 'var(--tb-subtle)', color: 'var(--tb-text-secondary)' }
+})
+
+const backupStatusDot = computed(() => {
+  if (!backupState.supported) return 'var(--tb-warning)'
+  if (backupState.enabled) return 'var(--tb-success)'
+  return 'var(--tb-text-muted)'
+})
+
+function formatSize(bytes) {
+  const value = Number(bytes) || 0
+  if (value >= 1024 * 1024) {
+    return `${(value / (1024 * 1024)).toFixed(2)} MB`
+  }
+  return `${(value / 1024).toFixed(1)} KB`
+}
+
+function formatTime(iso) {
+  if (!iso) return '-'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) {
+    return String(iso).replace('T', ' ').replace('Z', '')
+  }
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
+
+async function loadBackups() {
+  backupLoading.value = true
+  try {
+    const res = await apiFetch('/admin/backups')
+    Object.assign(backupState, {
+      supported: Boolean(res?.supported),
+      driver: res?.driver || '',
+      enabled: Boolean(res?.enabled),
+      interval_hours: Number(res?.interval_hours ?? 24),
+      retain_days: Number(res?.retain_days ?? 14),
+      dir: res?.dir || '',
+      items: Array.isArray(res?.items) ? res.items : [],
+    })
+    backupLoaded.value = true
+  } catch (err) {
+    showToast(err.message || '加载备份列表失败', 'error')
+  } finally {
+    backupLoading.value = false
+  }
+}
+
+async function triggerBackup() {
+  if (creatingBackup.value || !backupState.supported) return
+  creatingBackup.value = true
+  try {
+    const created = await apiFetch('/admin/backups', { method: 'POST' })
+    showToast(`备份已创建：${created?.name || '快照'}`, 'success')
+    await loadBackups()
+  } catch (err) {
+    showToast(err.message || '创建热备份失败', 'error')
+  } finally {
+    creatingBackup.value = false
+  }
+}
+
+async function deleteBackup(item) {
+  if (!item?.name || deletingName.value) return
+  if (!confirm(`确定删除备份文件「${item.name}」吗？该操作不可撤销。`)) return
+  deletingName.value = item.name
+  try {
+    await apiFetch(`/admin/backups/${encodeURIComponent(item.name)}`, { method: 'DELETE' })
+    backupState.items = backupState.items.filter((entry) => entry.name !== item.name)
+    showToast('备份文件已删除', 'success')
+  } catch (err) {
+    showToast(err.message || '删除备份失败', 'error')
+  } finally {
+    deletingName.value = ''
+  }
+}
+
 async function loadStats() {
   loading.value = true
   try {
@@ -212,5 +424,9 @@ async function loadStats() {
   }
 }
 
-onMounted(loadStats)
+function refreshAll() {
+  return Promise.all([loadStats(), loadBackups()])
+}
+
+onMounted(refreshAll)
 </script>
