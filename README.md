@@ -6,6 +6,19 @@
 
 ---
 
+## 界面预览
+
+### 前台协作工作台 · 总览看板（支持跟随系统亮/暗色）
+![总览看板](docs/screenshots/dashboard-dark.png)
+
+### 独立管理后台 · 系统概览与模块入口
+![管理后台概览](docs/screenshots/admin-overview-dark.png)
+
+### 独立管理后台 · 企业级审批模板与固定审批链
+![审批模板管理](docs/screenshots/admin-templates-dark.png)
+
+---
+
 ## 核心特性
 
 ### 1. 团队协作与任务白板
@@ -142,7 +155,6 @@ teamboard/
 - [ ] 内置飞书 / 钉钉 / 企业微信通知渠道插件（基于 `internal/notify.Notifier` 接缝）
 - [ ] 任务附件上传与预览
 - [ ] 日历 / 时间轴视图
-- [ ] 在线 Demo 截图补充
 
 ---
 
