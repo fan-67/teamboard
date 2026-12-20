@@ -140,6 +140,7 @@ jobs:
   postgres-smoke:
     name: PostgreSQL Smoke Test
     runs-on: ubuntu-latest
+    needs: frontend
     services:
       postgres:
         image: postgres:17-alpine
@@ -159,6 +160,10 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: backend/internal/web/dist
       - uses: actions/setup-go@v5
         with:
           go-version-file: backend/go.mod

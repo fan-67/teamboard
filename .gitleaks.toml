@@ -6,8 +6,13 @@ useDefault = true
 [[rules]]
 id = "teamboard-postgres-dsn-password"
 description = "Hardcoded PostgreSQL URL with real-looking password"
-regex = '''postgres(?:ql)?://[^:\s/]+:(?!password@|change-me@|your_password@|\$\{)[^@\s]{6,}@'''
+regex = '''postgres(?:ql)?://[^:\s/]+:[^@\s]{6,}@'''
 tags = ["secret", "database"]
+
+[rules.allowlist]
+regexes = [
+  '''postgres(?:ql)?://[^:\s/]+:(password|change-me|your_password|ci-test-password|pg-smoke-pass|\$\{[^}]+\})@''',
+]
 
 [allowlist]
 description = "Allow test fixtures, placeholders, and example templates"
