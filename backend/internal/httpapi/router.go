@@ -14,11 +14,13 @@ import (
 
 	"teamboard/internal/auth"
 	"teamboard/internal/config"
+	"teamboard/internal/events"
+	"teamboard/internal/notify"
 	"teamboard/internal/store"
 	"teamboard/internal/web"
 )
 
-const Version = "0.1.0"
+const Version = "0.2.0"
 
 // Server holds shared dependencies for HTTP handlers.
 type Server struct {
@@ -26,6 +28,10 @@ type Server struct {
 	Store   store.Store
 	Auth    *auth.Manager
 	Limiter *auth.RateLimiter
+	Bus     *events.Bus
+	SSE     *events.SSEBroker
+	Notify  *notify.Dispatcher
+	Webhook *notify.WebhookNotifier
 }
 
 // NewRouter builds the chi router with security headers, API routes, and embedded SPA fallback.
@@ -34,59 +40,97 @@ func NewRouter(s *Server) http.Handler {
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Recoverer)
-	r.Use(middleware.Timeout(30 * time.Second))
 	r.Use(securityHeaders(s.Cfg.IsProduction()))
 
-	// Health & readiness probes
-	r.Get("/api/health", s.handleHealth)
-	r.Get("/api/healthz", s.handleHealth)
-	r.Get("/api/readyz", s.handleReady)
+	// Long-lived SSE stream (mounted WITHOUT 30s request timeout).
+	r.Group(func(sr chi.Router) {
+		sr.Use(s.Auth.RequireAuth)
+		sr.Use(auth.RequireActive)
+		sr.Get("/api/events", s.handleSSE)
+	})
 
-	// Public auth routes
-	r.Post("/api/auth/login", s.handleLogin)
-	r.Post("/api/auth/logout", s.handleLogout)
+	// Standard API routes with 30s request timeout and gzip compression (SSE excluded above).
+	r.Group(func(tr chi.Router) {
+		tr.Use(middleware.Timeout(30 * time.Second))
+		tr.Use(middleware.Compress(5))
 
-	// Authenticated routes (must_change_password allowed only here)
-	r.Group(func(pr chi.Router) {
-		pr.Use(s.Auth.RequireAuth)
-		pr.Get("/api/users/me", s.handleMe)
-		pr.Post("/api/users/change-password", s.handleChangePassword)
+		// Health & readiness probes
+		tr.Get("/api/health", s.handleHealth)
+		tr.Get("/api/healthz", s.handleHealth)
+		tr.Get("/api/readyz", s.handleReady)
 
-		// Active business routes (must have completed initial password change)
-		pr.Group(func(ar chi.Router) {
-			ar.Use(auth.RequireActive)
+		// Public auth routes
+		tr.Post("/api/auth/login", s.handleLogin)
+		tr.Post("/api/auth/logout", s.handleLogout)
 
-			// Users
-			ar.Get("/api/users", s.handleListUsers)
-			ar.With(auth.RequirePermission("team:manage")).Post("/api/users", s.handleCreateUser)
+		// Authenticated routes (must_change_password allowed only here)
+		tr.Group(func(pr chi.Router) {
+			pr.Use(s.Auth.RequireAuth)
+			pr.Get("/api/users/me", s.handleMe)
+			pr.Post("/api/users/change-password", s.handleChangePassword)
 
-			// Tasks
-			ar.Get("/api/tasks", s.handleListTasks)
-			ar.Post("/api/tasks", s.handleCreateTask)
-			ar.Put("/api/tasks/{id}", s.handleUpdateTask)
-			ar.Delete("/api/tasks/{id}", s.handleDeleteTask)
+			// Active business routes (must have completed initial password change)
+			pr.Group(func(ar chi.Router) {
+				ar.Use(auth.RequireActive)
 
-			// Flows
-			ar.Get("/api/flows/templates", s.handleListFlowTemplates)
-			ar.Get("/api/flows/instances", s.handleListFlowInstances)
-			ar.Post("/api/flows/instances", s.handleCreateFlowInstance)
-			ar.Get("/api/flows/instances/{id}", s.handleGetFlowInstance)
-			ar.Post("/api/flows/instances/{id}/approve", s.handleFlowAction("approve"))
-			ar.Post("/api/flows/instances/{id}/reject", s.handleFlowAction("reject"))
-			ar.Post("/api/flows/instances/{id}/cancel", s.handleFlowAction("cancel"))
-			ar.Post("/api/flows/instances/{id}/progress", s.handleFlowProgress)
+				// Users
+				ar.Put("/api/users/me", s.handleUpdateMe)
+				ar.Get("/api/users", s.handleListUsers)
+				ar.With(auth.RequirePermission("team:manage")).Post("/api/users", s.handleCreateUser)
+				ar.With(auth.RequirePermission("team:manage")).Put("/api/users/{id}", s.handleAdminUpdateUser)
+				ar.With(auth.RequirePermission("team:manage")).Post("/api/users/{id}/reset-password", s.handleResetUserPassword)
 
-			// Stats & Audit
-			ar.Get("/api/stats/dashboard", s.handleDashboardStats)
-			ar.With(auth.RequirePermission("team:manage")).Get("/api/audit", s.handleListAuditLogs)
+				// Projects
+				ar.Get("/api/projects", s.handleListProjects)
+				ar.With(auth.RequirePermission("team:manage")).Post("/api/projects", s.handleCreateProject)
+				ar.With(auth.RequirePermission("team:manage")).Put("/api/projects/{id}", s.handleUpdateProject)
+				ar.With(auth.RequirePermission("team:manage")).Delete("/api/projects/{id}", s.handleDeleteProject)
+
+				// Tasks, Comments & Subtasks
+				ar.Get("/api/tasks", s.handleListTasks)
+				ar.Post("/api/tasks", s.handleCreateTask)
+				ar.Get("/api/tasks/{id}", s.handleGetTask)
+				ar.Put("/api/tasks/{id}", s.handleUpdateTask)
+				ar.Delete("/api/tasks/{id}", s.handleDeleteTask)
+				ar.Post("/api/tasks/{id}/comments", s.handleCreateTaskComment)
+				ar.Delete("/api/tasks/{id}/comments/{commentId}", s.handleDeleteTaskComment)
+				ar.Post("/api/tasks/{id}/subtasks", s.handleCreateTaskSubtask)
+				ar.Put("/api/tasks/{id}/subtasks/{subtaskId}", s.handleUpdateTaskSubtask)
+				ar.Delete("/api/tasks/{id}/subtasks/{subtaskId}", s.handleDeleteTaskSubtask)
+
+				// Flows
+				ar.Get("/api/flows/templates", s.handleListFlowTemplates)
+				ar.Get("/api/flows/instances", s.handleListFlowInstances)
+				ar.Post("/api/flows/instances", s.handleCreateFlowInstance)
+				ar.Get("/api/flows/instances/{id}", s.handleGetFlowInstance)
+				ar.Post("/api/flows/instances/{id}/approve", s.handleFlowAction("approve"))
+				ar.Post("/api/flows/instances/{id}/reject", s.handleFlowAction("reject"))
+				ar.Post("/api/flows/instances/{id}/cancel", s.handleFlowAction("cancel"))
+				ar.Post("/api/flows/instances/{id}/progress", s.handleFlowProgress)
+
+				// Notifications
+				ar.Get("/api/notifications", s.handleListNotifications)
+				ar.Post("/api/notifications/read", s.handleMarkNotificationsRead)
+
+				// Webhooks
+				ar.With(auth.RequirePermission("team:manage")).Get("/api/webhooks", s.handleListWebhooks)
+				ar.With(auth.RequirePermission("team:manage")).Post("/api/webhooks", s.handleCreateWebhook)
+				ar.With(auth.RequirePermission("team:manage")).Put("/api/webhooks/{id}", s.handleUpdateWebhook)
+				ar.With(auth.RequirePermission("team:manage")).Delete("/api/webhooks/{id}", s.handleDeleteWebhook)
+				ar.With(auth.RequirePermission("team:manage")).Post("/api/webhooks/{id}/test", s.handleTestWebhook)
+
+				// Stats & Audit
+				ar.Get("/api/stats/dashboard", s.handleDashboardStats)
+				ar.With(auth.RequirePermission("team:manage")).Get("/api/audit", s.handleListAuditLogs)
+			})
 		})
 	})
 
-	// Serve embedded Vue 3 SPA
+	// Serve embedded Vue 3 SPA with gzip compression and strong asset caching.
 	distFS, err := web.Dist()
 	if err == nil {
 		fileServer := http.FileServer(http.FS(distFS))
-		r.NotFound(func(w http.ResponseWriter, req *http.Request) {
+		spaHandler := middleware.Compress(5)(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			if strings.HasPrefix(req.URL.Path, "/api/") {
 				writeError(w, http.StatusNotFound, "接口不存在")
 				return
@@ -94,6 +138,9 @@ func NewRouter(s *Server) http.Handler {
 			clean := strings.TrimPrefix(req.URL.Path, "/")
 			if clean != "" {
 				if info, statErr := fs.Stat(distFS, clean); statErr == nil && !info.IsDir() {
+					if strings.HasPrefix(clean, "assets/") {
+						w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+					}
 					fileServer.ServeHTTP(w, req)
 					return
 				}
@@ -108,9 +155,11 @@ func NewRouter(s *Server) http.Handler {
 				return
 			}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-cache")
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write(indexBytes)
-		})
+		}))
+		r.NotFound(spaHandler.ServeHTTP)
 	}
 	return r
 }
@@ -196,6 +245,34 @@ func (s *Server) audit(r *http.Request, action, targetType, targetID, detail str
 		Detail:     detail,
 		IP:         clientIP(r),
 	})
+}
+
+func (s *Server) publishEvent(r *http.Request, ev events.Event) {
+	if s.Bus == nil {
+		return
+	}
+	if ev.ActorID == 0 {
+		if u := auth.CurrentUser(r.Context()); u != nil {
+			ev.ActorID = u.ID
+			ev.ActorName = u.Name
+		}
+	}
+	if ev.Timestamp == "" {
+		ev.Timestamp = time.Now().UTC().Format(time.RFC3339)
+	}
+	s.Bus.Publish(ev)
+}
+
+func collectRecipients(ptrs ...*int64) []int64 {
+	seen := make(map[int64]bool, len(ptrs))
+	out := make([]int64, 0, len(ptrs))
+	for _, p := range ptrs {
+		if p != nil && *p > 0 && !seen[*p] {
+			seen[*p] = true
+			out = append(out, *p)
+		}
+	}
+	return out
 }
 
 func makeInitials(name string) string {

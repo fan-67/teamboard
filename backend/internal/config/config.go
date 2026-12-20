@@ -24,6 +24,7 @@ type Config struct {
 	DefaultAdminPassword string
 	SQLiteReadConns      int
 	PGMaxConns           int
+	AllowPrivateWebhooks bool
 }
 
 func (c Config) IsProduction() bool {
@@ -66,6 +67,14 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	allowPrivateWebhooks := false
+	if raw := strings.TrimSpace(os.Getenv("ALLOW_PRIVATE_WEBHOOKS")); raw != "" {
+		b, err := strconv.ParseBool(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("invalid ALLOW_PRIVATE_WEBHOOKS %q: %w", raw, err)
+		}
+		allowPrivateWebhooks = b
+	}
 
 	driver := strings.ToLower(strings.TrimSpace(envOr("DB_DRIVER", "")))
 	dbURL := strings.TrimSpace(os.Getenv("DATABASE_URL"))
@@ -91,6 +100,7 @@ func Load() (Config, error) {
 		DefaultAdminPassword: envOr("DEFAULT_ADMIN_PASSWORD", "admin123456"),
 		SQLiteReadConns:      sqliteReadConns,
 		PGMaxConns:           pgMaxConns,
+		AllowPrivateWebhooks: allowPrivateWebhooks,
 	}
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err

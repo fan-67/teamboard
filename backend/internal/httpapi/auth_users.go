@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"teamboard/internal/auth"
 	"teamboard/internal/store"
 )
@@ -47,6 +49,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if !auth.VerifyPassword(u.PasswordHash, req.Password) {
 		s.Limiter.RecordFailure(ipKey, userKey)
 		writeError(w, http.StatusUnauthorized, "账号或密码错误")
+		return
+	}
+	if !u.IsActive {
+		writeError(w, http.StatusForbidden, "账号已被停用，请联系管理员")
 		return
 	}
 
@@ -199,6 +205,7 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		Permissions:        perms,
 		PasswordHash:       hash,
 		MustChangePassword: true,
+		IsActive:           true,
 	})
 	if err != nil {
 		if err == store.ErrConflict {
@@ -263,5 +270,205 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		"status":  "success",
 		"message": "密码修改成功",
 		"user":    updated,
+	})
+}
+
+type updateMeReq struct {
+	Name     string `json:"name"`
+	TeamRole string `json:"team_role"`
+	College  string `json:"college"`
+	Initials string `json:"initials"`
+}
+
+func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
+	var req updateMeReq
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "请求体格式错误")
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" || len([]rune(name)) > 40 {
+		writeError(w, http.StatusUnprocessableEntity, "姓名需为 1-40 个字符")
+		return
+	}
+	initials := strings.TrimSpace(req.Initials)
+	if initials == "" {
+		initials = makeInitials(name)
+	} else if len([]rune(initials)) > 4 {
+		initials = string([]rune(initials)[:4])
+	}
+	cur := auth.CurrentUser(r.Context())
+	updated, err := s.Store.UpdateUserProfile(r.Context(), cur.ID, name, strings.TrimSpace(req.TeamRole), strings.TrimSpace(req.College), initials)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "个人资料更新失败")
+		return
+	}
+	s.audit(r, "update_profile", "user", fmt.Sprintf("%d", cur.ID), updated.Name)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":  "success",
+		"message": "个人资料已更新",
+		"user":    updated,
+	})
+}
+
+type adminUpdateUserReq struct {
+	Name        *string   `json:"name"`
+	Role        *string   `json:"role"`
+	TeamRole    *string   `json:"team_role"`
+	College     *string   `json:"college"`
+	StudentID   *string   `json:"student_id"`
+	Initials    *string   `json:"initials"`
+	IsAdmin     *bool     `json:"is_admin"`
+	Permissions *[]string `json:"permissions"`
+	IsActive    *bool     `json:"is_active"`
+}
+
+func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil || id < 1 {
+		writeError(w, http.StatusNotFound, "成员不存在")
+		return
+	}
+	existing, err := s.Store.GetUserByID(r.Context(), id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "成员不存在")
+		return
+	}
+	var req adminUpdateUserReq
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "请求体格式错误")
+		return
+	}
+
+	name := existing.Name
+	if req.Name != nil {
+		name = strings.TrimSpace(*req.Name)
+		if name == "" || len([]rune(name)) > 40 {
+			writeError(w, http.StatusUnprocessableEntity, "姓名需为 1-40 个字符")
+			return
+		}
+	}
+	role := existing.Role
+	if req.Role != nil {
+		role = strings.TrimSpace(*req.Role)
+		if !allowedRoles[role] {
+			writeError(w, http.StatusUnprocessableEntity, "无效的角色类型")
+			return
+		}
+	}
+	teamRole := existing.TeamRole
+	if req.TeamRole != nil {
+		teamRole = strings.TrimSpace(*req.TeamRole)
+	}
+	college := existing.College
+	if req.College != nil {
+		college = strings.TrimSpace(*req.College)
+	}
+	studentID := existing.StudentID
+	if req.StudentID != nil {
+		studentID = strings.TrimSpace(*req.StudentID)
+	}
+	initials := existing.Initials
+	if req.Initials != nil {
+		initials = strings.TrimSpace(*req.Initials)
+	}
+	if initials == "" {
+		initials = makeInitials(name)
+	} else if len([]rune(initials)) > 4 {
+		initials = string([]rune(initials)[:4])
+	}
+
+	isAdmin := existing.IsAdmin
+	if req.IsAdmin != nil {
+		isAdmin = *req.IsAdmin
+	} else if req.Role != nil {
+		isAdmin = role == "管理员"
+	}
+
+	perms := existing.Permissions
+	if req.Permissions != nil {
+		perms = *req.Permissions
+	} else if req.IsAdmin != nil || req.Role != nil {
+		if isAdmin {
+			perms = []string{"team:manage"}
+		} else {
+			perms = []string{}
+		}
+	}
+
+	isActive := existing.IsActive
+	if req.IsActive != nil {
+		isActive = *req.IsActive
+	}
+
+	cur := auth.CurrentUser(r.Context())
+	if id == cur.ID && !isActive {
+		writeError(w, http.StatusBadRequest, "不能停用当前登录账号")
+		return
+	}
+
+	updated, err := s.Store.AdminUpdateUser(r.Context(), id, name, role, teamRole, college, studentID, initials, isAdmin, perms, isActive)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "成员信息更新失败")
+		return
+	}
+	if !isActive {
+		_ = s.Store.DeleteUserSessions(r.Context(), id)
+	}
+	s.audit(r, "update_user", "user", fmt.Sprintf("%d", id), fmt.Sprintf("active=%v role=%s", isActive, role))
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":  "success",
+		"message": "成员信息已更新",
+		"user":    updated,
+	})
+}
+
+type resetPasswordReq struct {
+	Password string `json:"password"`
+}
+
+func (s *Server) handleResetUserPassword(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil || id < 1 {
+		writeError(w, http.StatusNotFound, "成员不存在")
+		return
+	}
+	target, err := s.Store.GetUserByID(r.Context(), id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "成员不存在")
+		return
+	}
+	var req resetPasswordReq
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "请求体格式错误")
+		return
+	}
+	newPwd := strings.TrimSpace(req.Password)
+	if newPwd == "" {
+		if target.StudentID != "" {
+			newPwd = "tb@" + target.StudentID
+		} else {
+			newPwd = "tb@" + target.Username
+		}
+	}
+	if len(newPwd) < 6 {
+		writeError(w, http.StatusUnprocessableEntity, "重置密码至少 6 位")
+		return
+	}
+	hash, err := auth.HashPassword(newPwd)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "密码处理失败")
+		return
+	}
+	if err := s.Store.UpdateUserPassword(r.Context(), id, hash, true); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "密码重置失败")
+		return
+	}
+	_ = s.Store.DeleteUserSessions(r.Context(), id)
+	s.audit(r, "reset_password", "user", fmt.Sprintf("%d", id), target.Username)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":               "success",
+		"message":              fmt.Sprintf("已重置 %s 的密码（临时密码：%s，下次登录需修改）", target.Name, newPwd),
+		"must_change_password": true,
 	})
 }

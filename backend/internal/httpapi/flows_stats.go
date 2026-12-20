@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"teamboard/internal/auth"
+	"teamboard/internal/events"
 	"teamboard/internal/store"
 )
 
@@ -135,6 +136,15 @@ func (s *Server) handleCreateFlowInstance(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.audit(r, "create_flow", "flow", fmt.Sprintf("%d", detail.ID), tpl.Name+": "+title)
+	s.publishEvent(r, events.Event{
+		Type:         "flow.created",
+		TargetType:   "flow",
+		TargetID:     detail.ID,
+		Title:        fmt.Sprintf("新流程申请：%s", detail.Title),
+		Body:         fmt.Sprintf("%s 发起了「%s」：%s", cur.Name, tpl.Name, detail.Title),
+		Link:         fmt.Sprintf("/flows?id=%d", detail.ID),
+		RecipientIDs: collectRecipients(detail.AssigneeID),
+	})
 	writeJSON(w, http.StatusCreated, toDetailResp(detail))
 }
 
@@ -229,6 +239,28 @@ func (s *Server) handleFlowAction(action string) http.HandlerFunc {
 			return
 		}
 		s.audit(r, "flow_"+action, "flow", fmt.Sprintf("%d", id), comment)
+		evType := "flow." + action + "d"
+		if action == "cancel" {
+			evType = "flow.cancelled"
+		}
+		evTitle := "流程状态更新：" + updated.Title
+		switch evType {
+		case "flow.approved":
+			evTitle = "流程已通过：" + updated.Title
+		case "flow.rejected":
+			evTitle = "流程已驳回：" + updated.Title
+		case "flow.cancelled":
+			evTitle = "流程已撤销：" + updated.Title
+		}
+		s.publishEvent(r, events.Event{
+			Type:         evType,
+			TargetType:   "flow",
+			TargetID:     id,
+			Title:        evTitle,
+			Body:         fmt.Sprintf("%s 操作了「%s」（%s）", cur.Name, updated.Title, action),
+			Link:         fmt.Sprintf("/flows?id=%d", id),
+			RecipientIDs: collectRecipients(&updated.ApplicantID, updated.AssigneeID),
+		})
 		writeJSON(w, http.StatusOK, toDetailResp(updated))
 	}
 }

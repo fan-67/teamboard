@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -166,24 +167,47 @@ func toNullInt64Ptr(n sql.NullInt64) *int64 {
 	return &v
 }
 
+func encodeStringSlice(items []string) string {
+	if len(items) == 0 {
+		return "[]"
+	}
+	b, err := json.Marshal(items)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
+}
+
+func decodeStringSlice(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return []string{}
+	}
+	var out []string
+	if err := json.Unmarshal([]byte(raw), &out); err != nil || out == nil {
+		return []string{}
+	}
+	return out
+}
+
 // --- Users ---
 
-const userSelectCols = `id, username, name, role, team_role, college, joined_at, student_id, initials, is_admin, permissions, password_hash, must_change_password`
+const userSelectCols = `id, username, name, role, team_role, college, joined_at, student_id, initials, is_admin, permissions, password_hash, must_change_password, is_active`
 
 func scanUser(scanner interface{ Scan(...any) error }) (*User, error) {
 	var u User
-	var isAdmin, mustChange int
+	var isAdmin, mustChange, isActive int
 	var perms string
 	err := scanner.Scan(
 		&u.ID, &u.Username, &u.Name, &u.Role, &u.TeamRole, &u.College,
 		&u.JoinedAt, &u.StudentID, &u.Initials, &isAdmin, &perms,
-		&u.PasswordHash, &mustChange,
+		&u.PasswordHash, &mustChange, &isActive,
 	)
 	if err != nil {
 		return nil, err
 	}
 	u.IsAdmin = isAdmin != 0
 	u.MustChangePassword = mustChange != 0
+	u.IsActive = isActive != 0
 	u.Permissions = splitPerms(perms)
 	return &u, nil
 }
@@ -230,7 +254,7 @@ func (s *SQLStore) ListUsers(ctx context.Context) ([]User, error) {
 }
 
 func (s *SQLStore) ListAssignees(ctx context.Context) ([]AssigneeSummary, error) {
-	rows, err := s.readDB.QueryContext(ctx, "SELECT id, username, name, role, team_role, initials FROM users ORDER BY id ASC")
+	rows, err := s.readDB.QueryContext(ctx, "SELECT id, username, name, role, team_role, initials FROM users WHERE is_active = 1 ORDER BY id ASC")
 	if err != nil {
 		return nil, err
 	}
@@ -248,10 +272,10 @@ func (s *SQLStore) ListAssignees(ctx context.Context) ([]AssigneeSummary, error)
 
 func (s *SQLStore) CreateUser(ctx context.Context, u *User) (*User, error) {
 	id, err := s.insertAndID(ctx, s.writeDB,
-		`INSERT INTO users (username, name, role, team_role, college, joined_at, student_id, initials, is_admin, permissions, password_hash, must_change_password)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO users (username, name, role, team_role, college, joined_at, student_id, initials, is_admin, permissions, password_hash, must_change_password, is_active)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		u.Username, u.Name, u.Role, u.TeamRole, u.College, u.JoinedAt, u.StudentID, u.Initials,
-		boolToInt(u.IsAdmin), joinPerms(u.Permissions), u.PasswordHash, boolToInt(u.MustChangePassword),
+		boolToInt(u.IsAdmin), joinPerms(u.Permissions), u.PasswordHash, boolToInt(u.MustChangePassword), boolToInt(u.IsActive),
 	)
 	if err != nil {
 		if s.dialect.IsUniqueViolation(err) {
@@ -277,6 +301,39 @@ func (s *SQLStore) UpdateUserPassword(ctx context.Context, id int64, passwordHas
 	return nil
 }
 
+func (s *SQLStore) UpdateUserProfile(ctx context.Context, id int64, name, teamRole, college, initials string) (*User, error) {
+	res, err := s.writeDB.ExecContext(ctx,
+		s.dialect.Rebind("UPDATE users SET name = ?, team_role = ?, college = ?, initials = ? WHERE id = ?"),
+		name, teamRole, college, initials, id,
+	)
+	if err != nil {
+		return nil, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return nil, ErrNotFound
+	}
+	return s.GetUserByID(ctx, id)
+}
+
+func (s *SQLStore) AdminUpdateUser(ctx context.Context, id int64, name, role, teamRole, college, studentID, initials string, isAdmin bool, permissions []string, isActive bool) (*User, error) {
+	res, err := s.writeDB.ExecContext(ctx,
+		s.dialect.Rebind(`
+			UPDATE users
+			SET name = ?, role = ?, team_role = ?, college = ?, student_id = ?, initials = ?, is_admin = ?, permissions = ?, is_active = ?
+			WHERE id = ?`),
+		name, role, teamRole, college, studentID, initials, boolToInt(isAdmin), joinPerms(permissions), boolToInt(isActive), id,
+	)
+	if err != nil {
+		return nil, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return nil, ErrNotFound
+	}
+	return s.GetUserByID(ctx, id)
+}
+
 // --- Sessions ---
 
 func (s *SQLStore) CreateSession(ctx context.Context, sess Session) error {
@@ -293,19 +350,19 @@ func (s *SQLStore) CreateSession(ctx context.Context, sess Session) error {
 func (s *SQLStore) GetSessionUser(ctx context.Context, tokenHash string, now time.Time) (*User, *Session, error) {
 	row := s.readDB.QueryRowContext(ctx, s.dialect.Rebind(`
 		SELECT u.id, u.username, u.name, u.role, u.team_role, u.college, u.joined_at, u.student_id, u.initials,
-		       u.is_admin, u.permissions, u.password_hash, u.must_change_password,
+		       u.is_admin, u.permissions, u.password_hash, u.must_change_password, u.is_active,
 		       s.token_hash, s.user_id, s.created_at, s.expires_at, s.last_seen_at
 		FROM sessions s
 		JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = ?`), tokenHash)
 
 	var u User
-	var isAdmin, mustChange int
+	var isAdmin, mustChange, isActive int
 	var perms, createdStr, expiresStr, lastSeenStr string
 	var sess Session
 	err := row.Scan(
 		&u.ID, &u.Username, &u.Name, &u.Role, &u.TeamRole, &u.College, &u.JoinedAt, &u.StudentID, &u.Initials,
-		&isAdmin, &perms, &u.PasswordHash, &mustChange,
+		&isAdmin, &perms, &u.PasswordHash, &mustChange, &isActive,
 		&sess.TokenHash, &sess.UserID, &createdStr, &expiresStr, &lastSeenStr,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -317,12 +374,13 @@ func (s *SQLStore) GetSessionUser(ctx context.Context, tokenHash string, now tim
 	sess.CreatedAt, _ = time.Parse(time.RFC3339, createdStr)
 	sess.ExpiresAt, _ = time.Parse(time.RFC3339, expiresStr)
 	sess.LastSeenAt, _ = time.Parse(time.RFC3339, lastSeenStr)
-	if !sess.ExpiresAt.After(now.UTC()) {
+	if !sess.ExpiresAt.After(now.UTC()) || isActive == 0 {
 		_ = s.DeleteSession(ctx, tokenHash)
 		return nil, nil, ErrNotFound
 	}
 	u.IsAdmin = isAdmin != 0
 	u.MustChangePassword = mustChange != 0
+	u.IsActive = true
 	u.Permissions = splitPerms(perms)
 	return &u, &sess, nil
 }
@@ -345,11 +403,123 @@ func (s *SQLStore) DeleteUserSessions(ctx context.Context, userID int64) error {
 	return err
 }
 
+// --- Projects ---
+
+const projectSelectCols = `id, name, key_code, description, color, is_archived, creator_id, created_at`
+
+func scanProject(scanner interface{ Scan(...any) error }) (*Project, error) {
+	var p Project
+	var archived int
+	var creatorID sql.NullInt64
+	if err := scanner.Scan(&p.ID, &p.Name, &p.KeyCode, &p.Description, &p.Color, &archived, &creatorID, &p.CreatedAt); err != nil {
+		return nil, err
+	}
+	p.IsArchived = archived != 0
+	p.CreatorID = toNullInt64Ptr(creatorID)
+	return &p, nil
+}
+
+func (s *SQLStore) ListProjects(ctx context.Context) ([]Project, error) {
+	rows, err := s.readDB.QueryContext(ctx, "SELECT "+projectSelectCols+" FROM projects ORDER BY id ASC")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]Project, 0)
+	for rows.Next() {
+		p, err := scanProject(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *p)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLStore) GetProject(ctx context.Context, id int64) (*Project, error) {
+	row := s.readDB.QueryRowContext(ctx, s.dialect.Rebind("SELECT "+projectSelectCols+" FROM projects WHERE id = ?"), id)
+	p, err := scanProject(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return p, err
+}
+
+func (s *SQLStore) CreateProject(ctx context.Context, p *Project) (*Project, error) {
+	now := time.Now().UTC().Format(time.RFC3339)
+	color := p.Color
+	if color == "" {
+		color = "indigo"
+	}
+	id, err := s.insertAndID(ctx, s.writeDB,
+		`INSERT INTO projects (name, key_code, description, color, is_archived, creator_id, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		p.Name, p.KeyCode, p.Description, color, boolToInt(p.IsArchived), nullableID(p.CreatorID), now,
+	)
+	if err != nil {
+		if s.dialect.IsUniqueViolation(err) {
+			return nil, ErrConflict
+		}
+		return nil, err
+	}
+	return s.GetProject(ctx, id)
+}
+
+func (s *SQLStore) UpdateProject(ctx context.Context, p *Project) (*Project, error) {
+	color := p.Color
+	if color == "" {
+		color = "indigo"
+	}
+	res, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind(`
+		UPDATE projects SET name = ?, key_code = ?, description = ?, color = ?, is_archived = ?
+		WHERE id = ?`),
+		p.Name, p.KeyCode, p.Description, color, boolToInt(p.IsArchived), p.ID,
+	)
+	if err != nil {
+		if s.dialect.IsUniqueViolation(err) {
+			return nil, ErrConflict
+		}
+		return nil, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return nil, ErrNotFound
+	}
+	return s.GetProject(ctx, p.ID)
+}
+
+func (s *SQLStore) DeleteProject(ctx context.Context, id int64) error {
+	if id <= 1 {
+		return ErrInvalidState
+	}
+	tx, err := s.writeDB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, s.dialect.Rebind("UPDATE tasks SET project_id = 1 WHERE project_id = ?"), id); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, s.dialect.Rebind("DELETE FROM projects WHERE id = ?"), id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return tx.Commit()
+}
+
 // --- Tasks ---
 
 const taskSelectSQL = `
-	SELECT t.id, t.title, t.assignee_id, COALESCE(u.name, ''), t.due_date, t.status, t.description,
-	       t.progress, t.priority, t.source, t.flow_instance_id, t.creator_id,
+	SELECT t.id, t.project_id, t.title, t.assignee_id, COALESCE(u.name, ''), t.due_date, t.status, t.description,
+	       t.progress, t.priority, t.tags, t.source, t.flow_instance_id, t.creator_id,
+	       (SELECT COUNT(*) FROM task_comments tc WHERE tc.task_id = t.id) AS comment_count,
+	       (SELECT COUNT(*) FROM task_subtasks ts WHERE ts.task_id = t.id) AS subtask_total,
+	       (SELECT COUNT(*) FROM task_subtasks ts WHERE ts.task_id = t.id AND ts.is_done = 1) AS subtask_done,
 	       t.created_at, t.updated_at, t.finished_at
 	FROM tasks t
 	LEFT JOIN users u ON u.id = t.assignee_id`
@@ -357,9 +527,11 @@ const taskSelectSQL = `
 func scanTask(scanner interface{ Scan(...any) error }) (*Task, error) {
 	var t Task
 	var assigneeID, flowID sql.NullInt64
+	var tagsRaw string
 	err := scanner.Scan(
-		&t.ID, &t.Title, &assigneeID, &t.Assignee, &t.DueDate, &t.Status, &t.Description,
-		&t.Progress, &t.Priority, &t.Source, &flowID, &t.CreatorID,
+		&t.ID, &t.ProjectID, &t.Title, &assigneeID, &t.Assignee, &t.DueDate, &t.Status, &t.Description,
+		&t.Progress, &t.Priority, &tagsRaw, &t.Source, &flowID, &t.CreatorID,
+		&t.CommentCount, &t.SubtaskTotal, &t.SubtaskDone,
 		&t.CreatedAt, &t.UpdatedAt, &t.FinishedAt,
 	)
 	if err != nil {
@@ -367,11 +539,18 @@ func scanTask(scanner interface{ Scan(...any) error }) (*Task, error) {
 	}
 	t.AssigneeID = toNullInt64Ptr(assigneeID)
 	t.FlowInstanceID = toNullInt64Ptr(flowID)
+	t.Tags = decodeStringSlice(tagsRaw)
 	return &t, nil
 }
 
-func (s *SQLStore) ListTasks(ctx context.Context) ([]Task, error) {
-	rows, err := s.readDB.QueryContext(ctx, taskSelectSQL+" WHERE t.is_deleted = 0 ORDER BY t.id DESC")
+func (s *SQLStore) ListTasks(ctx context.Context, projectID int64) ([]Task, error) {
+	var rows *sql.Rows
+	var err error
+	if projectID > 0 {
+		rows, err = s.readDB.QueryContext(ctx, s.dialect.Rebind(taskSelectSQL+" WHERE t.is_deleted = 0 AND t.project_id = ? ORDER BY t.id DESC"), projectID)
+	} else {
+		rows, err = s.readDB.QueryContext(ctx, taskSelectSQL+" WHERE t.is_deleted = 0 ORDER BY t.id DESC")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -403,11 +582,15 @@ func (s *SQLStore) CreateTask(ctx context.Context, t *Task) (*Task, error) {
 		t.Progress = 100
 		finished = now
 	}
+	projectID := t.ProjectID
+	if projectID <= 0 {
+		projectID = 1
+	}
 	id, err := s.insertAndID(ctx, s.writeDB,
-		`INSERT INTO tasks (title, assignee_id, priority, status, due_date, progress, description, source, creator_id, flow_instance_id, is_deleted, created_at, updated_at, finished_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
-		t.Title, nullableID(t.AssigneeID), t.Priority, t.Status, t.DueDate, t.Progress,
-		t.Description, t.Source, t.CreatorID, nullableID(t.FlowInstanceID), now, now, finished,
+		`INSERT INTO tasks (project_id, title, assignee_id, priority, status, due_date, progress, description, tags, source, creator_id, flow_instance_id, is_deleted, created_at, updated_at, finished_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+		projectID, t.Title, nullableID(t.AssigneeID), t.Priority, t.Status, t.DueDate, t.Progress,
+		t.Description, encodeStringSlice(t.Tags), t.Source, t.CreatorID, nullableID(t.FlowInstanceID), now, now, finished,
 	)
 	if err != nil {
 		return nil, err
@@ -422,13 +605,17 @@ func (s *SQLStore) UpdateTask(ctx context.Context, t *Task) (*Task, error) {
 		t.Progress = 100
 		finished = now
 	}
+	projectID := t.ProjectID
+	if projectID <= 0 {
+		projectID = 1
+	}
 	res, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind(`
 		UPDATE tasks
-		SET title = ?, assignee_id = ?, priority = ?, status = ?, due_date = ?,
-		    progress = ?, description = ?, updated_at = ?, finished_at = ?
+		SET project_id = ?, title = ?, assignee_id = ?, priority = ?, status = ?, due_date = ?,
+		    progress = ?, description = ?, tags = ?, updated_at = ?, finished_at = ?
 		WHERE id = ? AND is_deleted = 0`),
-		t.Title, nullableID(t.AssigneeID), t.Priority, t.Status, t.DueDate,
-		t.Progress, t.Description, now, finished, t.ID,
+		projectID, t.Title, nullableID(t.AssigneeID), t.Priority, t.Status, t.DueDate,
+		t.Progress, t.Description, encodeStringSlice(t.Tags), now, finished, t.ID,
 	)
 	if err != nil {
 		return nil, err
@@ -446,6 +633,149 @@ func (s *SQLStore) SoftDeleteTask(ctx context.Context, id int64) error {
 		s.dialect.Rebind("UPDATE tasks SET is_deleted = 1, updated_at = ? WHERE id = ? AND is_deleted = 0"),
 		now, id,
 	)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+const taskCommentSelectSQL = `
+	SELECT c.id, c.task_id, c.author_id, COALESCE(u.name, ''), COALESCE(u.initials, ''), c.content, c.created_at
+	FROM task_comments c
+	LEFT JOIN users u ON u.id = c.author_id`
+
+func scanTaskComment(scanner interface{ Scan(...any) error }) (*TaskComment, error) {
+	var c TaskComment
+	var authorID sql.NullInt64
+	if err := scanner.Scan(&c.ID, &c.TaskID, &authorID, &c.AuthorName, &c.Initials, &c.Content, &c.CreatedAt); err != nil {
+		return nil, err
+	}
+	c.AuthorID = toNullInt64Ptr(authorID)
+	return &c, nil
+}
+
+func (s *SQLStore) ListTaskComments(ctx context.Context, taskID int64) ([]TaskComment, error) {
+	rows, err := s.readDB.QueryContext(ctx, s.dialect.Rebind(taskCommentSelectSQL+" WHERE c.task_id = ? ORDER BY c.id ASC"), taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]TaskComment, 0)
+	for rows.Next() {
+		c, err := scanTaskComment(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *c)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLStore) GetTaskComment(ctx context.Context, taskID, commentID int64) (*TaskComment, error) {
+	row := s.readDB.QueryRowContext(ctx, s.dialect.Rebind(taskCommentSelectSQL+" WHERE c.task_id = ? AND c.id = ?"), taskID, commentID)
+	c, err := scanTaskComment(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return c, err
+}
+
+func (s *SQLStore) CreateTaskComment(ctx context.Context, c *TaskComment) (*TaskComment, error) {
+	now := time.Now().UTC().Format(time.RFC3339)
+	id, err := s.insertAndID(ctx, s.writeDB,
+		`INSERT INTO task_comments (task_id, author_id, content, created_at) VALUES (?, ?, ?, ?)`,
+		c.TaskID, nullableID(c.AuthorID), c.Content, now,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return s.GetTaskComment(ctx, c.TaskID, id)
+}
+
+func (s *SQLStore) DeleteTaskComment(ctx context.Context, taskID, commentID int64) error {
+	res, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind("DELETE FROM task_comments WHERE task_id = ? AND id = ?"), taskID, commentID)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+const taskSubtaskSelectSQL = `SELECT id, task_id, title, is_done, sort_order, created_at FROM task_subtasks`
+
+func scanTaskSubtask(scanner interface{ Scan(...any) error }) (*TaskSubtask, error) {
+	var st TaskSubtask
+	var isDone int
+	if err := scanner.Scan(&st.ID, &st.TaskID, &st.Title, &isDone, &st.SortOrder, &st.CreatedAt); err != nil {
+		return nil, err
+	}
+	st.IsDone = isDone != 0
+	return &st, nil
+}
+
+func (s *SQLStore) ListTaskSubtasks(ctx context.Context, taskID int64) ([]TaskSubtask, error) {
+	rows, err := s.readDB.QueryContext(ctx, s.dialect.Rebind(taskSubtaskSelectSQL+" WHERE task_id = ? ORDER BY sort_order ASC, id ASC"), taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]TaskSubtask, 0)
+	for rows.Next() {
+		st, err := scanTaskSubtask(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *st)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLStore) GetTaskSubtask(ctx context.Context, taskID, subtaskID int64) (*TaskSubtask, error) {
+	row := s.readDB.QueryRowContext(ctx, s.dialect.Rebind(taskSubtaskSelectSQL+" WHERE task_id = ? AND id = ?"), taskID, subtaskID)
+	st, err := scanTaskSubtask(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return st, err
+}
+
+func (s *SQLStore) CreateTaskSubtask(ctx context.Context, st *TaskSubtask) (*TaskSubtask, error) {
+	now := time.Now().UTC().Format(time.RFC3339)
+	id, err := s.insertAndID(ctx, s.writeDB,
+		`INSERT INTO task_subtasks (task_id, title, is_done, sort_order, created_at) VALUES (?, ?, ?, ?, ?)`,
+		st.TaskID, st.Title, boolToInt(st.IsDone), st.SortOrder, now,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return s.GetTaskSubtask(ctx, st.TaskID, id)
+}
+
+func (s *SQLStore) UpdateTaskSubtask(ctx context.Context, st *TaskSubtask) (*TaskSubtask, error) {
+	res, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind(`
+		UPDATE task_subtasks SET title = ?, is_done = ?, sort_order = ?
+		WHERE task_id = ? AND id = ?`),
+		st.Title, boolToInt(st.IsDone), st.SortOrder, st.TaskID, st.ID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return nil, ErrNotFound
+	}
+	return s.GetTaskSubtask(ctx, st.TaskID, st.ID)
+}
+
+func (s *SQLStore) DeleteTaskSubtask(ctx context.Context, taskID, subtaskID int64) error {
+	res, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind("DELETE FROM task_subtasks WHERE task_id = ? AND id = ?"), taskID, subtaskID)
 	if err != nil {
 		return err
 	}
@@ -730,6 +1060,187 @@ func (s *SQLStore) UpdateFlowProgress(ctx context.Context, id, operatorID int64,
 	return s.GetFlowDetail(ctx, id)
 }
 
+// --- Notifications & Webhooks ---
+
+func (s *SQLStore) CreateNotification(ctx context.Context, n *Notification) (*Notification, error) {
+	createdAt := n.CreatedAt
+	if createdAt == "" {
+		createdAt = time.Now().UTC().Format(time.RFC3339)
+	}
+	id, err := s.insertAndID(ctx, s.writeDB,
+		`INSERT INTO notifications (user_id, event_type, title, body, link, is_read, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		n.UserID, n.EventType, n.Title, n.Body, n.Link, boolToInt(n.IsRead), createdAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	out := *n
+	out.ID = id
+	out.CreatedAt = createdAt
+	return &out, nil
+}
+
+func (s *SQLStore) ListNotifications(ctx context.Context, userID int64, limit int) ([]Notification, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 30
+	}
+	rows, err := s.readDB.QueryContext(ctx, s.dialect.Rebind(`
+		SELECT id, user_id, event_type, title, body, link, is_read, created_at
+		FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT ?`), userID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]Notification, 0)
+	for rows.Next() {
+		var n Notification
+		var isRead int
+		if err := rows.Scan(&n.ID, &n.UserID, &n.EventType, &n.Title, &n.Body, &n.Link, &isRead, &n.CreatedAt); err != nil {
+			return nil, err
+		}
+		n.IsRead = isRead != 0
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLStore) CountUnreadNotifications(ctx context.Context, userID int64) (int, error) {
+	var count int
+	err := s.readDB.QueryRowContext(ctx, s.dialect.Rebind(
+		"SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0"), userID).Scan(&count)
+	return count, err
+}
+
+func (s *SQLStore) MarkNotificationsRead(ctx context.Context, userID int64, ids []int64) error {
+	if len(ids) == 0 {
+		_, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind(
+			"UPDATE notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0"), userID)
+		return err
+	}
+	placeholders := make([]string, len(ids))
+	args := make([]any, 0, len(ids)+1)
+	args = append(args, userID)
+	for i, id := range ids {
+		placeholders[i] = "?"
+		args = append(args, id)
+	}
+	query := fmt.Sprintf("UPDATE notifications SET is_read = 1 WHERE user_id = ? AND id IN (%s)", strings.Join(placeholders, ","))
+	_, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind(query), args...)
+	return err
+}
+
+const webhookSelectCols = `id, name, url, secret, events, is_active, last_status, last_error, last_triggered_at, created_by, created_at`
+
+func scanWebhook(scanner interface{ Scan(...any) error }) (*Webhook, error) {
+	var w Webhook
+	var eventsRaw string
+	var isActive int
+	var createdBy sql.NullInt64
+	if err := scanner.Scan(
+		&w.ID, &w.Name, &w.URL, &w.Secret, &eventsRaw, &isActive,
+		&w.LastStatus, &w.LastError, &w.LastTriggeredAt, &createdBy, &w.CreatedAt,
+	); err != nil {
+		return nil, err
+	}
+	w.HasSecret = w.Secret != ""
+	w.Events = decodeStringSlice(eventsRaw)
+	w.IsActive = isActive != 0
+	w.CreatedBy = toNullInt64Ptr(createdBy)
+	return &w, nil
+}
+
+func (s *SQLStore) ListWebhooks(ctx context.Context) ([]Webhook, error) {
+	rows, err := s.readDB.QueryContext(ctx, "SELECT "+webhookSelectCols+" FROM webhooks ORDER BY id DESC")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]Webhook, 0)
+	for rows.Next() {
+		w, err := scanWebhook(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *w)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLStore) GetWebhook(ctx context.Context, id int64) (*Webhook, error) {
+	row := s.readDB.QueryRowContext(ctx, s.dialect.Rebind("SELECT "+webhookSelectCols+" FROM webhooks WHERE id = ?"), id)
+	w, err := scanWebhook(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return w, err
+}
+
+func (s *SQLStore) CreateWebhook(ctx context.Context, w *Webhook) (*Webhook, error) {
+	now := time.Now().UTC().Format(time.RFC3339)
+	events := w.Events
+	if len(events) == 0 {
+		events = []string{"*"}
+	}
+	id, err := s.insertAndID(ctx, s.writeDB,
+		`INSERT INTO webhooks (name, url, secret, events, is_active, created_by, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		w.Name, w.URL, w.Secret, encodeStringSlice(events), boolToInt(w.IsActive), nullableID(w.CreatedBy), now,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return s.GetWebhook(ctx, id)
+}
+
+func (s *SQLStore) UpdateWebhook(ctx context.Context, w *Webhook) (*Webhook, error) {
+	events := w.Events
+	if len(events) == 0 {
+		events = []string{"*"}
+	}
+	res, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind(`
+		UPDATE webhooks SET name = ?, url = ?, secret = ?, events = ?, is_active = ?
+		WHERE id = ?`),
+		w.Name, w.URL, w.Secret, encodeStringSlice(events), boolToInt(w.IsActive), w.ID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return nil, ErrNotFound
+	}
+	return s.GetWebhook(ctx, w.ID)
+}
+
+func (s *SQLStore) DeleteWebhook(ctx context.Context, id int64) error {
+	res, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind("DELETE FROM webhooks WHERE id = ?"), id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *SQLStore) UpdateWebhookDelivery(ctx context.Context, id int64, status, errMsg, triggeredAt string) error {
+	res, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind(`
+		UPDATE webhooks SET last_status = ?, last_error = ?, last_triggered_at = ?
+		WHERE id = ?`),
+		status, errMsg, triggeredAt, id,
+	)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // --- Stats & Audit ---
 
 func (s *SQLStore) GetDashboardStats(ctx context.Context, userID int64, todayISO string) (*DashboardStats, error) {
@@ -737,7 +1248,7 @@ func (s *SQLStore) GetDashboardStats(ctx context.Context, userID int64, todayISO
 	_ = s.readDB.QueryRowContext(ctx, s.dialect.Rebind(
 		"SELECT COUNT(*) FROM flow_instances WHERE assignee_id = ? AND status = 'pending'"), userID).Scan(&st.TodoFlows)
 	_ = s.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM flow_instances WHERE status = 'pending'").Scan(&st.PendingFlows)
-	_ = s.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM users").Scan(&st.TotalMembers)
+	_ = s.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM users WHERE is_active = 1").Scan(&st.TotalMembers)
 	_ = s.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE is_deleted = 0").Scan(&st.TotalTasks)
 	_ = s.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE is_deleted = 0 AND status = 'todo'").Scan(&st.TodoTasks)
 	_ = s.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE is_deleted = 0 AND status = 'doing'").Scan(&st.DoingTasks)

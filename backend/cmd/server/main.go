@@ -13,7 +13,9 @@ import (
 
 	"teamboard/internal/auth"
 	"teamboard/internal/config"
+	"teamboard/internal/events"
 	"teamboard/internal/httpapi"
+	"teamboard/internal/notify"
 	"teamboard/internal/store"
 )
 
@@ -77,6 +79,15 @@ func main() {
 		os.Exit(1)
 	}
 
+	bus := events.NewBus(logger)
+	sseBroker := events.NewSSEBroker()
+	dispatcher := notify.NewDispatcher(logger)
+	webhookNotifier := notify.NewWebhookNotifier(st, cfg.AllowPrivateWebhooks, nil)
+	dispatcher.Register(notify.NewInAppNotifier(st))
+	dispatcher.Register(webhookNotifier)
+	bus.Subscribe("sse", sseBroker.HandleEvent)
+	bus.Subscribe("notify", dispatcher.HandleEvent)
+
 	srv := &httpapi.Server{
 		Cfg:   cfg,
 		Store: st,
@@ -86,6 +97,10 @@ func main() {
 			CookieSecure: cfg.CookieSecure,
 		},
 		Limiter: auth.NewRateLimiter(5, 5*time.Minute),
+		Bus:     bus,
+		SSE:     sseBroker,
+		Notify:  dispatcher,
+		Webhook: webhookNotifier,
 	}
 
 	httpServer := &http.Server{
@@ -117,6 +132,7 @@ func main() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = httpServer.Shutdown(shutdownCtx)
+		bus.Wait()
 	}
 }
 
@@ -143,6 +159,7 @@ func seedDefaultAdmin(ctx context.Context, st store.Store, cfg config.Config, lo
 		Permissions:        []string{"team:manage"},
 		PasswordHash:       hash,
 		MustChangePassword: false,
+		IsActive:           true,
 	})
 	if err != nil && !errors.Is(err, store.ErrConflict) {
 		return err

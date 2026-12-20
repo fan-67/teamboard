@@ -44,6 +44,7 @@ func TestPostgresSmoke(t *testing.T) {
 		IsAdmin:      true,
 		Permissions:  []string{"team:manage"},
 		PasswordHash: hash,
+		IsActive:     true,
 	})
 	if err != nil {
 		t.Fatalf("create user on postgres: %v", err)

@@ -228,16 +228,19 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Plus } from 'lucide-vue-next'
 import SlideDrawer from '../components/SlideDrawer.vue'
 import { apiFetch } from '../api/http'
 import { useAuth } from '../stores/auth'
+import { useRealtime } from '../stores/realtime'
 
 const route = useRoute()
 const router = useRouter()
 const { user, todoCount, refreshTodoCount, showToast } = useAuth()
+const { onEvent } = useRealtime()
+let stopListen = null
 
 const tabs = [
   { key: 'todo', label: '待我处理' },
@@ -299,13 +302,13 @@ function actionLabel(a) {
 }
 function fmtTime(iso) { return iso ? iso.replace('T', ' ').replace('Z', '') : '-' }
 
-async function loadInstances() {
-  loading.value = true
+async function loadInstances(silent = false) {
+  if (!silent) loading.value = true
   try {
     const res = await apiFetch(`/flows/instances?type=${encodeURIComponent(activeTab.value)}`)
     instances.value = res.items || []
   } catch (err) {
-    showToast(err.message || '加载失败', 'error')
+    if (!silent) showToast(err.message || '加载失败', 'error')
   } finally {
     loading.value = false
   }
@@ -429,5 +432,23 @@ onMounted(async () => {
   }
   await loadInstances()
   await handleQueryTriggers()
+  stopListen = onEvent(async (ev) => {
+    const t = ev?.type || ''
+    if (t.startsWith('flow.')) {
+      loadInstances(true)
+      refreshTodoCount()
+      if (detailOpen.value && detail.value?.id && ev.target_id === detail.value.id) {
+        try {
+          const fresh = await apiFetch(`/flows/instances/${detail.value.id}`)
+          detail.value = fresh
+        } catch {
+          // ignore
+        }
+      }
+    }
+  })
+})
+onUnmounted(() => {
+  if (stopListen) stopListen()
 })
 </script>

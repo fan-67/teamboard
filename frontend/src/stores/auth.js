@@ -120,6 +120,10 @@ export async function changePassword(oldPassword, newPassword) {
   return data
 }
 
+export function setUser(nextUser) {
+  user.value = nextUser || null
+}
+
 export function hasPermission(perm) {
   if (!user.value || !perm) return false
   if (user.value.is_admin === true) return true
@@ -141,5 +145,6 @@ export function useAuth() {
     hasPermission,
     showToast,
     clearAuthState,
+    setUser,
   }
 }

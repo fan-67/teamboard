@@ -155,15 +155,18 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import {
   Plus, ArrowRight, Clock, KanbanSquare, CheckCircle2, AlertTriangle,
   GitPullRequestArrow, Users, Calendar, Wallet, FileText, Package, ClipboardList,
 } from 'lucide-vue-next'
 import { apiFetch } from '../api/http'
 import { useAuth } from '../stores/auth'
+import { useRealtime } from '../stores/realtime'
 
 const { user } = useAuth()
+const { onEvent } = useRealtime()
+let stopListen = null
 const loading = ref(true)
 const stats = ref({
   todo_flows: 0, total_tasks: 0, todo_tasks: 0, doing_tasks: 0,
@@ -227,12 +230,12 @@ function tplPalette(idx) {
   return palettes[idx % palettes.length]
 }
 
-async function load() {
+async function load(silent = false) {
   if (!user.value || user.value.must_change_password) {
     loading.value = false
     return
   }
-  loading.value = true
+  if (!silent) loading.value = true
   try {
     const [st, flowRes, tplRes] = await Promise.all([
       apiFetch('/stats/dashboard'),
@@ -252,5 +255,16 @@ async function load() {
 watch(() => user.value?.must_change_password, (val, old) => {
   if (old && !val) load()
 })
-onMounted(load)
+onMounted(() => {
+  load()
+  stopListen = onEvent((ev) => {
+    const t = ev?.type || ''
+    if (t.startsWith('task.') || t.startsWith('flow.') || t.startsWith('project.')) {
+      load(true)
+    }
+  })
+})
+onUnmounted(() => {
+  if (stopListen) stopListen()
+})
 </script>

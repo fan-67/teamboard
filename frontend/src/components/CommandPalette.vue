@@ -54,7 +54,7 @@ import { ref, computed, watch, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Search, LayoutDashboard, KanbanSquare, GitPullRequestArrow,
-  Users, ShieldCheck, UserCircle, Sun, Moon, Plus,
+  Users, ShieldCheck, Webhook, UserCircle, Sun, Moon, Plus,
 } from 'lucide-vue-next'
 import { useAuth } from '../stores/auth'
 import { useTheme } from '../stores/theme'
@@ -89,6 +89,7 @@ const commands = computed(() => {
     list.splice(4, 0,
       { id: 'go-team', label: '前往 成员与权限', hint: '管理', icon: Users, action: () => router.push('/team') },
       { id: 'go-audit', label: '前往 审计日志', hint: '管理', icon: ShieldCheck, action: () => router.push('/audit') },
+      { id: 'go-webhooks', label: '前往 Webhook 集成', hint: '管理', icon: Webhook, action: () => router.push('/webhooks') },
     )
   }
   return list

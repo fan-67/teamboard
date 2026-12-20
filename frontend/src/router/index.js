@@ -1,27 +1,61 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import AppShell from '../components/AppShell.vue'
-import LoginView from '../views/LoginView.vue'
-import DashboardView from '../views/DashboardView.vue'
-import TasksView from '../views/TasksView.vue'
-import FlowsView from '../views/FlowsView.vue'
-import TeamView from '../views/TeamView.vue'
-import AuditView from '../views/AuditView.vue'
-import PersonalView from '../views/PersonalView.vue'
 import { useAuth } from '../stores/auth'
 
 const routes = [
-  { path: '/login', name: 'login', component: LoginView, meta: { public: true, title: '登录' } },
+  {
+    path: '/login',
+    name: 'login',
+    component: () => import('../views/LoginView.vue'),
+    meta: { public: true, title: '登录' },
+  },
   { path: '/', redirect: '/dashboard' },
   {
     path: '/',
     component: AppShell,
     children: [
-      { path: 'dashboard', name: 'dashboard', component: DashboardView, meta: { title: '总览看板' } },
-      { path: 'tasks', name: 'tasks', component: TasksView, meta: { title: '任务看板' } },
-      { path: 'flows', name: 'flows', component: FlowsView, meta: { title: '审批中心' } },
-      { path: 'team', name: 'team', component: TeamView, meta: { title: '成员与权限', permission: 'team:manage' } },
-      { path: 'audit', name: 'audit', component: AuditView, meta: { title: '审计日志', permission: 'team:manage' } },
-      { path: 'personal', name: 'personal', component: PersonalView, meta: { title: '个人中心' } },
+      {
+        path: 'dashboard',
+        name: 'dashboard',
+        component: () => import('../views/DashboardView.vue'),
+        meta: { title: '总览看板' },
+      },
+      {
+        path: 'tasks',
+        name: 'tasks',
+        component: () => import('../views/TasksView.vue'),
+        meta: { title: '任务看板' },
+      },
+      {
+        path: 'flows',
+        name: 'flows',
+        component: () => import('../views/FlowsView.vue'),
+        meta: { title: '审批中心' },
+      },
+      {
+        path: 'team',
+        name: 'team',
+        component: () => import('../views/TeamView.vue'),
+        meta: { title: '成员与权限', permission: 'team:manage' },
+      },
+      {
+        path: 'audit',
+        name: 'audit',
+        component: () => import('../views/AuditView.vue'),
+        meta: { title: '审计日志', permission: 'team:manage' },
+      },
+      {
+        path: 'webhooks',
+        name: 'webhooks',
+        component: () => import('../views/WebhooksView.vue'),
+        meta: { title: 'Webhook 集成', permission: 'team:manage' },
+      },
+      {
+        path: 'personal',
+        name: 'personal',
+        component: () => import('../views/PersonalView.vue'),
+        meta: { title: '个人中心' },
+      },
     ],
   },
   { path: '/:pathMatch(.*)*', redirect: '/dashboard' },

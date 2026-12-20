@@ -126,6 +126,7 @@ type User struct {
 	Permissions        []string `json:"permissions"`
 	PasswordHash       string   `json:"-"`
 	MustChangePassword bool     `json:"must_change_password"`
+	IsActive           bool     `json:"is_active"`
 }
 
 // AssigneeSummary is the redacted member projection returned for ?purpose=assignee.
@@ -146,22 +147,83 @@ type Session struct {
 	LastSeenAt time.Time
 }
 
+type Project struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	KeyCode     string `json:"key_code"`
+	Description string `json:"description"`
+	Color       string `json:"color"`
+	IsArchived  bool   `json:"is_archived"`
+	CreatorID   *int64 `json:"creator_id"`
+	CreatedAt   string `json:"created_at"`
+}
+
 type Task struct {
-	ID             int64  `json:"id"`
-	Title          string `json:"title"`
-	AssigneeID     *int64 `json:"assignee_id"`
-	Assignee       string `json:"assignee"`
-	DueDate        string `json:"due_date"`
-	Status         string `json:"status"`
-	Description    string `json:"description"`
-	Progress       int    `json:"progress"`
-	Priority       string `json:"priority"`
-	Source         string `json:"source"`
-	FlowInstanceID *int64 `json:"flow_instance_id"`
-	CreatorID      int64  `json:"creator_id"`
-	CreatedAt      string `json:"created_at"`
-	UpdatedAt      string `json:"updated_at"`
-	FinishedAt     string `json:"finished_at,omitempty"`
+	ID             int64    `json:"id"`
+	ProjectID      int64    `json:"project_id"`
+	Title          string   `json:"title"`
+	AssigneeID     *int64   `json:"assignee_id"`
+	Assignee       string   `json:"assignee"`
+	DueDate        string   `json:"due_date"`
+	Status         string   `json:"status"`
+	Description    string   `json:"description"`
+	Progress       int      `json:"progress"`
+	Priority       string   `json:"priority"`
+	Tags           []string `json:"tags"`
+	Source         string   `json:"source"`
+	FlowInstanceID *int64   `json:"flow_instance_id"`
+	CreatorID      int64    `json:"creator_id"`
+	CommentCount   int      `json:"comment_count"`
+	SubtaskTotal   int      `json:"subtask_total"`
+	SubtaskDone    int      `json:"subtask_done"`
+	CreatedAt      string   `json:"created_at"`
+	UpdatedAt      string   `json:"updated_at"`
+	FinishedAt     string   `json:"finished_at,omitempty"`
+}
+
+type TaskComment struct {
+	ID         int64  `json:"id"`
+	TaskID     int64  `json:"task_id"`
+	AuthorID   *int64 `json:"author_id"`
+	AuthorName string `json:"author_name"`
+	Initials   string `json:"initials"`
+	Content    string `json:"content"`
+	CreatedAt  string `json:"created_at"`
+}
+
+type TaskSubtask struct {
+	ID        int64  `json:"id"`
+	TaskID    int64  `json:"task_id"`
+	Title     string `json:"title"`
+	IsDone    bool   `json:"is_done"`
+	SortOrder int    `json:"sort_order"`
+	CreatedAt string `json:"created_at"`
+}
+
+type Notification struct {
+	ID        int64  `json:"id"`
+	UserID    int64  `json:"user_id"`
+	EventType string `json:"event_type"`
+	Title     string `json:"title"`
+	Body      string `json:"body"`
+	Link      string `json:"link"`
+	IsRead    bool   `json:"is_read"`
+	CreatedAt string `json:"created_at"`
+}
+
+type Webhook struct {
+	ID              int64    `json:"id"`
+	Name            string   `json:"name"`
+	URL             string   `json:"url"`
+	Secret          string   `json:"-"`
+	HasSecret       bool     `json:"has_secret"`
+	Events          []string `json:"events"`
+	IsActive        bool     `json:"is_active"`
+	LastStatus      string   `json:"last_status"`
+	LastError       string   `json:"last_error"`
+	LastTriggeredAt string   `json:"last_triggered_at"`
+	CreatedBy       *int64   `json:"created_by"`
+	CreatedAt       string   `json:"created_at"`
 }
 
 type FlowTemplate struct {
@@ -236,6 +298,80 @@ type DashboardStats struct {
 	PendingFlows int `json:"pending_flows"`
 }
 
+type UserStore interface {
+	CountUsers(ctx context.Context) (int, error)
+	GetUserByID(ctx context.Context, id int64) (*User, error)
+	GetUserByUsername(ctx context.Context, username string) (*User, error)
+	ListUsers(ctx context.Context) ([]User, error)
+	ListAssignees(ctx context.Context) ([]AssigneeSummary, error)
+	CreateUser(ctx context.Context, u *User) (*User, error)
+	UpdateUserPassword(ctx context.Context, id int64, passwordHash string, mustChange bool) error
+	UpdateUserProfile(ctx context.Context, id int64, name, teamRole, college, initials string) (*User, error)
+	AdminUpdateUser(ctx context.Context, id int64, name, role, teamRole, college, studentID, initials string, isAdmin bool, permissions []string, isActive bool) (*User, error)
+}
+
+type SessionStore interface {
+	CreateSession(ctx context.Context, s Session) error
+	GetSessionUser(ctx context.Context, tokenHash string, now time.Time) (*User, *Session, error)
+	TouchSession(ctx context.Context, tokenHash string, now time.Time) error
+	DeleteSession(ctx context.Context, tokenHash string) error
+	DeleteUserSessions(ctx context.Context, userID int64) error
+}
+
+type ProjectStore interface {
+	ListProjects(ctx context.Context) ([]Project, error)
+	GetProject(ctx context.Context, id int64) (*Project, error)
+	CreateProject(ctx context.Context, p *Project) (*Project, error)
+	UpdateProject(ctx context.Context, p *Project) (*Project, error)
+	DeleteProject(ctx context.Context, id int64) error
+}
+
+type TaskStore interface {
+	ListTasks(ctx context.Context, projectID int64) ([]Task, error)
+	GetTask(ctx context.Context, id int64) (*Task, error)
+	CreateTask(ctx context.Context, t *Task) (*Task, error)
+	UpdateTask(ctx context.Context, t *Task) (*Task, error)
+	SoftDeleteTask(ctx context.Context, id int64) error
+	ListTaskComments(ctx context.Context, taskID int64) ([]TaskComment, error)
+	GetTaskComment(ctx context.Context, taskID, commentID int64) (*TaskComment, error)
+	CreateTaskComment(ctx context.Context, c *TaskComment) (*TaskComment, error)
+	DeleteTaskComment(ctx context.Context, taskID, commentID int64) error
+	ListTaskSubtasks(ctx context.Context, taskID int64) ([]TaskSubtask, error)
+	GetTaskSubtask(ctx context.Context, taskID, subtaskID int64) (*TaskSubtask, error)
+	CreateTaskSubtask(ctx context.Context, st *TaskSubtask) (*TaskSubtask, error)
+	UpdateTaskSubtask(ctx context.Context, st *TaskSubtask) (*TaskSubtask, error)
+	DeleteTaskSubtask(ctx context.Context, taskID, subtaskID int64) error
+}
+
+type FlowStore interface {
+	ListFlowTemplates(ctx context.Context) ([]FlowTemplate, error)
+	GetFlowTemplate(ctx context.Context, id int64) (*FlowTemplate, error)
+	CreateFlowInstance(ctx context.Context, inst *FlowInstance, createLinkedTask bool) (*FlowDetail, error)
+	ListFlowInstances(ctx context.Context, userID int64, scope string) ([]FlowInstance, error)
+	GetFlowDetail(ctx context.Context, id int64) (*FlowDetail, error)
+	TransitionFlow(ctx context.Context, id, operatorID int64, action, comment string) (*FlowDetail, error)
+	UpdateFlowProgress(ctx context.Context, id, operatorID int64, progress int, comment string) (*FlowDetail, error)
+}
+
+type NotifyStore interface {
+	CreateNotification(ctx context.Context, n *Notification) (*Notification, error)
+	ListNotifications(ctx context.Context, userID int64, limit int) ([]Notification, error)
+	CountUnreadNotifications(ctx context.Context, userID int64) (int, error)
+	MarkNotificationsRead(ctx context.Context, userID int64, ids []int64) error
+	ListWebhooks(ctx context.Context) ([]Webhook, error)
+	GetWebhook(ctx context.Context, id int64) (*Webhook, error)
+	CreateWebhook(ctx context.Context, w *Webhook) (*Webhook, error)
+	UpdateWebhook(ctx context.Context, w *Webhook) (*Webhook, error)
+	DeleteWebhook(ctx context.Context, id int64) error
+	UpdateWebhookDelivery(ctx context.Context, id int64, status, errMsg, triggeredAt string) error
+}
+
+type AuditStore interface {
+	GetDashboardStats(ctx context.Context, userID int64, todayISO string) (*DashboardStats, error)
+	AddAuditLog(ctx context.Context, log AuditLog) error
+	ListAuditLogs(ctx context.Context, limit int) ([]AuditLog, error)
+}
+
 // Store is the database-agnostic persistence seam for TeamBoard.
 // Handlers and services depend ONLY on this interface.
 type Store interface {
@@ -245,40 +381,11 @@ type Store interface {
 	Close() error
 	Backup(ctx context.Context, destPath string) error
 
-	// Users
-	CountUsers(ctx context.Context) (int, error)
-	GetUserByID(ctx context.Context, id int64) (*User, error)
-	GetUserByUsername(ctx context.Context, username string) (*User, error)
-	ListUsers(ctx context.Context) ([]User, error)
-	ListAssignees(ctx context.Context) ([]AssigneeSummary, error)
-	CreateUser(ctx context.Context, u *User) (*User, error)
-	UpdateUserPassword(ctx context.Context, id int64, passwordHash string, mustChange bool) error
-
-	// Sessions
-	CreateSession(ctx context.Context, s Session) error
-	GetSessionUser(ctx context.Context, tokenHash string, now time.Time) (*User, *Session, error)
-	TouchSession(ctx context.Context, tokenHash string, now time.Time) error
-	DeleteSession(ctx context.Context, tokenHash string) error
-	DeleteUserSessions(ctx context.Context, userID int64) error
-
-	// Tasks
-	ListTasks(ctx context.Context) ([]Task, error)
-	GetTask(ctx context.Context, id int64) (*Task, error)
-	CreateTask(ctx context.Context, t *Task) (*Task, error)
-	UpdateTask(ctx context.Context, t *Task) (*Task, error)
-	SoftDeleteTask(ctx context.Context, id int64) error
-
-	// Flows
-	ListFlowTemplates(ctx context.Context) ([]FlowTemplate, error)
-	GetFlowTemplate(ctx context.Context, id int64) (*FlowTemplate, error)
-	CreateFlowInstance(ctx context.Context, inst *FlowInstance, createLinkedTask bool) (*FlowDetail, error)
-	ListFlowInstances(ctx context.Context, userID int64, scope string) ([]FlowInstance, error)
-	GetFlowDetail(ctx context.Context, id int64) (*FlowDetail, error)
-	TransitionFlow(ctx context.Context, id, operatorID int64, action, comment string) (*FlowDetail, error)
-	UpdateFlowProgress(ctx context.Context, id, operatorID int64, progress int, comment string) (*FlowDetail, error)
-
-	// Stats & Audit
-	GetDashboardStats(ctx context.Context, userID int64, todayISO string) (*DashboardStats, error)
-	AddAuditLog(ctx context.Context, log AuditLog) error
-	ListAuditLogs(ctx context.Context, limit int) ([]AuditLog, error)
+	UserStore
+	SessionStore
+	ProjectStore
+	TaskStore
+	FlowStore
+	NotifyStore
+	AuditStore
 }
