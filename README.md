@@ -1,8 +1,8 @@
 # TeamBoard
 
-轻量级、单二进制、多数据库可扩展的开源团队协作、任务白板与审批工作台（**Go `chi/v5` + Vue 3 + Tailwind v4 + SQLite / PostgreSQL**）。
+轻量级、单二进制、Linux 优先、多数据库可扩展的开源团队协作、任务白板与审批工作台（**Go `chi/v5` + Vue 3 + Tailwind v4 + SQLite / PostgreSQL**）。
 
-> 单文件 ~20 MB 开箱即用，零外部运行时依赖（`CGO_ENABLED=0`），内置 Linear 极简护眼界面、移动端适配、弱网优化、多级审批、无代码自动化与实时同步。
+> **单二进制 ~20 MB** · **Linux Docker 镜像仅 44.8 MB** · **实测内存占用 ~16 MiB** · **零外部运行时依赖（`CGO_ENABLED=0`）**
 
 ---
 
@@ -14,17 +14,17 @@
 - **深度任务协作**：右侧抽屉支持行内编辑、标签管理、子任务清单（Checklist 进度联动）与评论区。
 - **一键周报与数据导出**：支持按空间与时间窗口预览/复制/下载 **Markdown 团队周报**，以及带 UTF-8 BOM 的 **CSV 任务表**（Excel 直开不乱码）。
 
-### 2. 企业级多级审批、双工作台与角色分离
+### 2. 双工作台、首次初始化与企业级审批
 - **前台工作台 vs 独立管理后台**：
-  - **前台协作工作台（`/dashboard` `/tasks` `/flows`）**：面向日常协作，界面干净聚焦，不混入系统管理菜单；
+  - **前台协作工作台（`/dashboard` `/tasks` `/flows`）**：面向日常协作，界面清爽聚焦，不混入系统管理菜单；
   - **独立管理后台（`/admin/*`）**：仅「系统管理员 / 指导老师（`is_admin`）」可进入，集中管控成员与权限、空间管理、审批模板与审批链、自动化规则、Webhook 集成与审计日志。
 - **首次部署可视化初始化（`/setup`）**：空库启动无默认弱口令，打开页面自动进入两步初始化向导，由管理员自定义账号、强密码、默认空间名称并快速添加首批成员。
-- **模板级审批链管控**：管理员可在「管理后台 → 审批模板」中为每个流程模板配置：
-  - **固定审批链（`fixed`）**：后端按模板预配的多级串行审批人与强制抄送人生成流程，完全忽略前端篡改；
+- **模板级审批链管控与防绕过**：管理员可在「管理后台 → 审批模板」中为每个模板配置：
+  - **固定审批链（`fixed`）**：后端强制按模板预配的多级串行审批人与强制抄送人生成流程，完全忽略前端篡改；
   - **发起人自选（`custom`）**：支持 1–5 级串行审批链，并内置**防自审底线**（普通成员禁止将自己设为审批人）。
 - **抄送（CC）与节点时间线**：审批节点逐级流转，详情抽屉展示完整审批节点时间线（Approval Stepper）与抄送人列表。
 
-### 3. 可视化无代码自动化 & 通知集成
+### 3. 可视化无代码自动化 & 实时通知
 - **声明式无代码规则引擎**：基于 `Trigger → Condition (AND) → Action` 编排，零服务端任意代码执行风险，内置**防死循环保护**与执行日志：
   - 支持事件：`task.created/updated/commented`、`flow.created/step_approved/approved/rejected`、`project.created`；
   - 支持动作：发送站内通知、任务打标签、自动指派成员、审批通过自动创建执行任务、触发指定 Webhook。
@@ -44,7 +44,7 @@
 ```mermaid
 flowchart LR
     UI["Vue 3 + Tailwind v4 SPA<br/>(embedded via //go:embed)"] -->|HTTP + Gzip / SSE| Router["Go chi/v5 HTTP API"]
-    Router --> Auth["Auth / RBAC / RateLimit"]
+    Router --> Auth["Auth / RequireAdmin / RateLimit"]
     Router --> Store["Store Seam (组合接口)"]
     Store --> SQLite["SQLite (WAL 读写分离)"]
     Store --> PG["PostgreSQL (pgx/v5)"]
@@ -57,45 +57,59 @@ flowchart LR
 
 ---
 
-## 性能实测对比（16 并发混合读写压测）
+## 实测性能与资源占用
 
-| 实现方案 | 吞吐量 (QPS) | P95 延迟 | 错误率 |
-| :--- | ---: | ---: | ---: |
-| 旧版 Python FastAPI + SQLite（优化后） | 421.8 QPS | 83.7 ms | 0% |
-| **TeamBoard Go `chi` + SQLite WAL 读写分离** | **4,450 – 5,937 QPS** | **3.5 – 3.75 ms** | **0%** |
+| 指标 | 实测数据 |
+| :--- | :--- |
+| 16 并发混合读写吞吐量（Go + SQLite WAL 读写分离） | **4,450 – 5,937 QPS**（旧版 Python FastAPI 421.8 QPS，提升 ~14×） |
+| 16 并发混合读写 P95 延迟 | **3.5 – 3.75 ms**（旧版 83.7 ms，降低 ~24×） |
+| Linux Docker 镜像体积（`alpine:3.21`） | **44.8 MB**（非 root 运行，含健康检查） |
+| Linux 容器实测常驻内存（全流程压测后） | **~16.2 MiB** |
+| 前端首屏主包体积（Gzip） | **~59.6 kB**（路由懒加载，零外部 CDN 依赖） |
 
 > CI 内置性能回归门禁（`TestConcurrentMixedLoad`），要求 `QPS >= 1,500` 且 `p95 <= 25 ms`。
 
 ---
 
-## 快速启动
+## 快速部署（Linux 优先）
 
-### 方式一：单二进制本地运行（推荐）
+### 方式一：下载 Release 单二进制（最简）
+
+从 [Releases](../../releases) 下载对应平台产物（`linux-amd64` / `linux-arm64` / `darwin-arm64` / `windows-amd64`）并校验 `SHA256SUMS.txt`：
 
 ```bash
-# 1. 构建前端并编译 Go 单二进制
-npm --prefix frontend install
-npm --prefix frontend run build
-cd backend && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/teamboard ./cmd/server
-
-# 2. 启动（默认 SQLite：data/teamboard.db；首次访问自动进入 /setup 初始化向导创建管理员）
-./bin/teamboard serve
-
-# 3. 切换为 PostgreSQL（无需重编译）
-DB_DRIVER=postgres DATABASE_URL=postgres://user:pass@127.0.0.1:5432/teamboard?sslmode=disable ./bin/teamboard serve
-
-# 4. 在线热备份（SQLite VACUUM INTO）
-./bin/teamboard backup backups/teamboard.db
+chmod +x teamboard-v0.2.0-linux-amd64
+# 生产环境请配置强随机 SECRET_KEY（>=32 字符）
+APP_ENV=production SECRET_KEY="$(openssl rand -hex 32)" ./teamboard-v0.2.0-linux-amd64 serve
 ```
 
-### 方式二：Docker Compose
+启动后浏览器访问 `http://<你的服务器>:8000`，将自动进入 **`/setup` 初始化向导** 创建首个系统管理员。
+
+### 方式二：Linux Docker Compose（推荐生产使用）
 
 ```bash
-# SQLite 模式
-docker compose -f deploy/docker-compose.yml up -d --build
+# 1. SQLite 模式（单容器开箱即用）
+SECRET_KEY="$(openssl rand -hex 32)" docker compose -f deploy/docker-compose.yml up -d --build
 
-# PostgreSQL 模式
+# 2. PostgreSQL 17 模式
+DB_DRIVER=postgres \
+DATABASE_URL="postgres://teamboard:your-strong-pass@postgres:5432/teamboard?sslmode=disable" \
+POSTGRES_PASSWORD="your-strong-pass" \
+SECRET_KEY="$(openssl rand -hex 32)" \
 docker compose -f deploy/docker-compose.yml --profile postgres up -d --build
+```
+
+> 生产 HTTPS 建议前置 Caddy 或 Nginx 反向代理；若使用 SSE 实时同步，Nginx 请为 `/api/events` 配置 `proxy_buffering off;`。
+
+### 方式三：源码构建与运维命令
+
+```bash
+# 构建前端并编译 Go 单二进制
+npm --prefix frontend ci && npm --prefix frontend run build
+cd backend && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/teamboard ./cmd/server
+
+# SQLite 在线热备份（VACUUM INTO，无需停服）
+./bin/teamboard backup backups/teamboard-$(date +%F).db
 ```
 
 ---
@@ -109,13 +123,22 @@ teamboard/
 │   └── internal/
 │       ├── config/               # 环境变量与生产强校验
 │       ├── store/                # 多数据库接缝 + SQLite/PG 实现 + 内嵌迁移 (001~004)
-│       ├── auth/                 # bcrypt、限流、Session 与 RBAC 中间件
+│       ├── auth/                 # bcrypt、限流、Session 与 RequireAdmin/RBAC 中间件
 │       ├── events/               # 领域事件总线 EventBus + SSEBroker
 │       ├── notify/               # 可插拔 Notifier 接缝（站内通知 + SSRF/HMAC Webhook）
 │       ├── automation/           # 声明式无代码自动化规则引擎
-│       ├── httpapi/              # chi 路由、业务 API 与 Markdown/CSV 导出
+│       ├── httpapi/              # chi 路由、业务 API、首次初始化与 Markdown/CSV 导出
 │       └── web/                  # embed.FS 托管前端静态产物
-├── frontend/                     # Vite + Vue 3 + Tailwind v4 SPA
-├── deploy/                       # Dockerfile、docker-compose.yml（含 PG profile）
+├── frontend/                     # Vite + Vue 3 + Tailwind v4 SPA（工作台 + 独立管理后台）
+├── deploy/                       # Dockerfile、docker-compose.yml（含 PG17 profile）
 └── .github/workflows/            # CI 门禁（安全/竞态/压测/PG17）与多平台 Release
 ```
+
+---
+
+## Roadmap（v0.3.0 规划）
+
+- [ ] 内置飞书 / 钉钉 / 企业微信通知渠道插件（基于 `internal/notify.Notifier` 接缝）
+- [ ] 任务附件上传与预览
+- [ ] 日历 / 时间轴视图
+- [ ] 开源协议（MIT）与在线 Demo 截图补充
