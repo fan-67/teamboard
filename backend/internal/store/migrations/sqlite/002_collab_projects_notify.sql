@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS projects (
 INSERT OR IGNORE INTO projects (id, name, key_code, description, color, is_archived, created_at)
 VALUES (1, '默认空间', 'DEFAULT', '团队默认协作工作区', 'indigo', 0, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
 
-ALTER TABLE tasks ADD COLUMN project_id INTEGER NOT NULL DEFAULT 1 REFERENCES projects(id);
+ALTER TABLE tasks ADD COLUMN project_id INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE tasks ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';
 
 CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id, is_deleted, status, id DESC);
