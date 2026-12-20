@@ -120,7 +120,7 @@ func (s *Server) buildTemplateResp(r *http.Request, tpl store.FlowTemplate) (flo
 
 func (s *Server) handleListFlowTemplates(w http.ResponseWriter, r *http.Request) {
 	cur := auth.CurrentUser(r.Context())
-	includeAll := r.URL.Query().Get("all") == "1" && auth.HasPermission(cur, "team:manage")
+	includeAll := r.URL.Query().Get("all") == "1" && cur != nil && cur.IsAdmin
 	var (
 		items []store.FlowTemplate
 		err   error
@@ -880,6 +880,59 @@ func (s *Server) handleDashboardStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, st)
+}
+
+func (s *Server) handleAdminStats(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	cur := auth.CurrentUser(ctx)
+
+	users, err := s.Store.ListUsers(ctx)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "管理概览读取失败")
+		return
+	}
+	activeUsers := 0
+	for _, u := range users {
+		if u.IsActive {
+			activeUsers++
+		}
+	}
+	projects, err := s.Store.ListProjects(ctx)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "管理概览读取失败")
+		return
+	}
+	templates, err := s.Store.ListAllFlowTemplates(ctx)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "管理概览读取失败")
+		return
+	}
+	automations, err := s.Store.ListAutomationRules(ctx)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "管理概览读取失败")
+		return
+	}
+	webhooks, err := s.Store.ListWebhooks(ctx)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "管理概览读取失败")
+		return
+	}
+	dash, err := s.Store.GetDashboardStats(ctx, cur.ID, time.Now().Format("2006-01-02"))
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "管理概览读取失败")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]int{
+		"total_users":       len(users),
+		"active_users":      activeUsers,
+		"total_projects":    len(projects),
+		"total_templates":   len(templates),
+		"total_automations": len(automations),
+		"total_webhooks":    len(webhooks),
+		"total_tasks":       dash.TotalTasks,
+		"pending_flows":     dash.PendingFlows,
+	})
 }
 
 func (s *Server) handleListAuditLogs(w http.ResponseWriter, r *http.Request) {

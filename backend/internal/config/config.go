@@ -97,7 +97,7 @@ func Load() (Config, error) {
 		SessionTTLHours:      ttl,
 		CookieSecure:         cookieSecure,
 		DefaultAdminUsername: envOr("DEFAULT_ADMIN_USERNAME", "admin"),
-		DefaultAdminPassword: envOr("DEFAULT_ADMIN_PASSWORD", "admin123456"),
+		DefaultAdminPassword: envOr("DEFAULT_ADMIN_PASSWORD", ""),
 		SQLiteReadConns:      sqliteReadConns,
 		PGMaxConns:           pgMaxConns,
 		AllowPrivateWebhooks: allowPrivateWebhooks,

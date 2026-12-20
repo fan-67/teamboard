@@ -1250,3 +1250,205 @@ func TestMilestone2CTemplateRoutingAndExport(t *testing.T) {
 		}
 	}
 }
+
+func newEmptyTestServer(t *testing.T) (*Server, http.Handler, store.Store) {
+	t.Helper()
+	dbPath := filepath.Join(t.TempDir(), "empty.db")
+	st, err := store.Open(context.Background(), store.Config{
+		Driver:          "sqlite",
+		SQLitePath:      dbPath,
+		SQLiteReadConns: 4,
+	})
+	if err != nil {
+		t.Fatalf("open empty sqlite: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	bus := events.NewBus(logger)
+	t.Cleanup(bus.Wait)
+	sseBroker := events.NewSSEBroker()
+	dispatcher := notify.NewDispatcher(logger)
+	webhookNotifier := notify.NewWebhookNotifier(st, false, nil)
+	dispatcher.Register(notify.NewInAppNotifier(st))
+	dispatcher.Register(webhookNotifier)
+	autoEngine := automation.NewEngine(st, bus, webhookNotifier, logger)
+	bus.Subscribe("sse", sseBroker.HandleEvent)
+	bus.Subscribe("notify", dispatcher.HandleEvent)
+	bus.Subscribe("automation", autoEngine.HandleEvent)
+
+	srv := &Server{
+		Cfg:   config.Config{AppEnv: "development", DBDriver: "sqlite"},
+		Store: st,
+		Auth: &auth.Manager{
+			Store:      st,
+			SessionTTL: 24 * time.Hour,
+		},
+		Limiter:    auth.NewRateLimiter(5, 5*time.Minute),
+		Bus:        bus,
+		SSE:        sseBroker,
+		Notify:     dispatcher,
+		Webhook:    webhookNotifier,
+		Automation: autoEngine,
+	}
+	return srv, NewRouter(srv), st
+}
+
+func TestFirstRunSetupAndAdminRBAC(t *testing.T) {
+	_, h, _ := newEmptyTestServer(t)
+
+	// 1. Fresh empty DB -> initialized: false
+	rec := doJSON(h, "GET", "/api/setup/status", nil, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("setup status failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var statusResp struct {
+		Initialized bool   `json:"initialized"`
+		System      string `json:"system"`
+		Version     string `json:"version"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &statusResp)
+	if statusResp.Initialized || statusResp.System != "TeamBoard" || statusResp.Version != Version {
+		t.Fatalf("unexpected initial setup status: %+v", statusResp)
+	}
+
+	// 2. Weak password -> 422
+	rec = doJSON(h, "POST", "/api/setup/init", map[string]any{
+		"username": "leader_admin",
+		"name":     "张指导",
+		"role":     "指导老师",
+		"password": "123",
+	}, nil)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 for weak password, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 3. Valid setup init -> 201 + HttpOnly cookie + immediate /api/users/me + workspace name updated
+	rec = doJSON(h, "POST", "/api/setup/init", map[string]any{
+		"username":       "leader_admin",
+		"name":           "张指导",
+		"role":           "指导老师",
+		"password":       "SuperSecure99!",
+		"workspace_name": "创新实验室",
+	}, nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("setup init failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var setupCookie *http.Cookie
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == auth.SessionCookieName {
+			setupCookie = c
+		}
+	}
+	if setupCookie == nil || !setupCookie.HttpOnly {
+		t.Fatalf("expected HttpOnly session cookie after setup init")
+	}
+
+	rec = doJSON(h, "GET", "/api/users/me", nil, setupCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/users/me after setup failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var meResp struct {
+		User store.User `json:"user"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &meResp)
+	if meResp.User.Username != "leader_admin" || !meResp.User.IsAdmin || meResp.User.MustChangePassword || meResp.User.Role != "指导老师" {
+		t.Fatalf("unexpected setup admin user: %+v", meResp.User)
+	}
+
+	rec = doJSON(h, "GET", "/api/projects", nil, setupCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/projects failed: %d", rec.Code)
+	}
+	var projList struct {
+		Items []store.Project `json:"items"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &projList)
+	if len(projList.Items) == 0 || projList.Items[0].ID != 1 || projList.Items[0].Name != "创新实验室" {
+		t.Fatalf("expected project 1 renamed to 创新实验室, got %+v", projList.Items)
+	}
+
+	// 4. Setup status now initialized: true, and second POST /api/setup/init -> 403
+	rec = doJSON(h, "GET", "/api/setup/status", nil, nil)
+	_ = json.Unmarshal(rec.Body.Bytes(), &statusResp)
+	if !statusResp.Initialized {
+		t.Fatalf("expected initialized=true after setup")
+	}
+	rec = doJSON(h, "POST", "/api/setup/init", map[string]any{
+		"username": "second_admin",
+		"name":     "恶意用户",
+		"password": "SuperSecure99!",
+	}, nil)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 on repeat setup init, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Admin stats accessible to admin
+	rec = doJSON(h, "GET", "/api/admin/stats", nil, setupCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/admin/stats failed for admin: %d %s", rec.Code, rec.Body.String())
+	}
+	var adminStats map[string]int
+	_ = json.Unmarshal(rec.Body.Bytes(), &adminStats)
+	if adminStats["total_users"] != 1 || adminStats["active_users"] != 1 || adminStats["total_projects"] < 1 {
+		t.Fatalf("unexpected admin stats: %+v", adminStats)
+	}
+
+	// 5. Regular 负责人 (is_admin: false, even if granted team:manage permission) gets 403 on all admin routes
+	rec = doJSON(h, "POST", "/api/users", map[string]string{
+		"username": "team_lead", "name": "组长", "role": "负责人", "student_id": "20269001",
+	}, setupCookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create 负责人 failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var leadResp struct{ User store.User }
+	_ = json.Unmarshal(rec.Body.Bytes(), &leadResp)
+	if leadResp.User.IsAdmin {
+		t.Fatalf("expected 负责人 is_admin=false")
+	}
+	// Grant legacy team:manage permission without is_admin to verify strict IsAdmin check
+	if rec := doJSON(h, "PUT", fmt.Sprintf("/api/users/%d", leadResp.User.ID), map[string]any{
+		"permissions": []string{"team:manage"},
+	}, setupCookie); rec.Code != http.StatusOK {
+		t.Fatalf("grant legacy permission failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	leadCookie := loginCookie(t, h, "team_lead", "tb@20269001")
+	rec = doJSON(h, "POST", "/api/users/change-password", map[string]string{
+		"old_password": "tb@20269001", "new_password": "LeadStrongPass!1",
+	}, leadCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("lead change password failed: %d %s", rec.Code, rec.Body.String())
+	}
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == auth.SessionCookieName {
+			leadCookie = c
+		}
+	}
+
+	adminOnlyEndpoints := []struct {
+		method string
+		path   string
+		body   any
+	}{
+		{"POST", "/api/flows/templates", map[string]any{"name": "越权模板"}},
+		{"GET", "/api/automations", nil},
+		{"GET", "/api/webhooks", nil},
+		{"GET", "/api/audit", nil},
+		{"POST", "/api/projects", map[string]any{"name": "越权空间", "key_code": "NOPE"}},
+		{"GET", "/api/admin/stats", nil},
+		{"GET", "/api/users", nil},
+	}
+	for _, ep := range adminOnlyEndpoints {
+		if rec := doJSON(h, ep.method, ep.path, ep.body, leadCookie); rec.Code != http.StatusForbidden {
+			t.Fatalf("%s %s expected 403 for 负责人 (is_admin=false), got %d %s", ep.method, ep.path, rec.Code, rec.Body.String())
+		}
+	}
+
+	// Normal workspace endpoints remain accessible to 负责人
+	for _, path := range []string{"/api/users?purpose=assignee", "/api/projects", "/api/flows/templates"} {
+		if rec := doJSON(h, "GET", path, nil, leadCookie); rec.Code != http.StatusOK {
+			t.Fatalf("GET %s expected 200 for 负责人, got %d %s", path, rec.Code, rec.Body.String())
+		}
+	}
+}

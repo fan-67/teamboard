@@ -159,12 +159,12 @@
           </div>
           <div class="grid grid-cols-2 gap-3">
             <div class="space-y-1">
-              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">角色</label>
-              <select v-model="form.role" class="tb-input">
+              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">身份 / 角色</label>
+              <select v-model="form.role" class="tb-input" @change="onAddRoleChange">
                 <option value="成员">成员</option>
                 <option value="负责人">负责人</option>
-                <option value="管理员">管理员</option>
                 <option value="指导老师">指导老师</option>
+                <option value="系统管理员">系统管理员</option>
               </select>
             </div>
             <div class="space-y-1">
@@ -172,6 +172,18 @@
               <input v-model="form.team_role" type="text" class="tb-input" placeholder="如 后端 / 设计" />
             </div>
           </div>
+          <label class="flex items-center justify-between p-3 rounded-xl border cursor-pointer" style="border-color: var(--tb-border); background: var(--tb-subtle);">
+            <div>
+              <div class="text-xs font-medium">授予管理后台权限（系统管理员/指导老师）</div>
+              <div class="text-[11px]" style="color: var(--tb-text-muted);">允许进入管理后台管理成员、空间、审批模板与集成</div>
+            </div>
+            <input
+              v-model="form.is_admin"
+              type="checkbox"
+              class="w-4 h-4 accent-indigo-600"
+              :disabled="form.role === '系统管理员'"
+            />
+          </label>
           <div class="grid grid-cols-2 gap-3">
             <div class="space-y-1">
               <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">学号/工号</label>
@@ -215,12 +227,13 @@
           </div>
           <div class="grid grid-cols-2 gap-3">
             <div class="space-y-1">
-              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">角色</label>
+              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">身份 / 角色</label>
               <select v-model="editForm.role" class="tb-input" @change="onEditRoleChange">
                 <option value="成员">成员</option>
                 <option value="负责人">负责人</option>
-                <option value="管理员">管理员</option>
                 <option value="指导老师">指导老师</option>
+                <option value="系统管理员">系统管理员</option>
+                <option v-if="editForm.role === '管理员'" value="管理员">管理员</option>
               </select>
             </div>
             <div class="space-y-1">
@@ -242,10 +255,15 @@
           <div class="space-y-2.5 pt-2">
             <label class="flex items-center justify-between p-3 rounded-xl border cursor-pointer" style="border-color: var(--tb-border); background: var(--tb-subtle);">
               <div>
-                <div class="text-xs font-medium">管理员权限 (team:manage)</div>
-                <div class="text-[11px]" style="color: var(--tb-text-muted);">允许管理成员、空间、审计日志与 Webhook</div>
+                <div class="text-xs font-medium">授予管理后台权限（系统管理员/指导老师）</div>
+                <div class="text-[11px]" style="color: var(--tb-text-muted);">允许管理成员、空间、审批模板、审计日志与 Webhook</div>
               </div>
-              <input v-model="editForm.is_admin" type="checkbox" class="w-4 h-4 accent-indigo-600" />
+              <input
+                v-model="editForm.is_admin"
+                type="checkbox"
+                class="w-4 h-4 accent-indigo-600"
+                :disabled="editForm.role === '系统管理员'"
+              />
             </label>
 
             <label
@@ -327,7 +345,7 @@ const keyword = ref('')
 const drawerOpen = ref(false)
 const saving = ref(false)
 const err = ref('')
-const form = reactive({ username: '', name: '', role: '成员', team_role: '', student_id: '', college: '', joined_at: '' })
+const form = reactive({ username: '', name: '', role: '成员', team_role: '', student_id: '', college: '', joined_at: '', is_admin: false })
 
 // Edit
 const editDrawerOpen = ref(false)
@@ -369,8 +387,16 @@ async function load() {
 
 function openAdd() {
   err.value = ''
-  Object.assign(form, { username: '', name: '', role: '成员', team_role: '', student_id: '', college: '', joined_at: '' })
+  Object.assign(form, { username: '', name: '', role: '成员', team_role: '', student_id: '', college: '', joined_at: '', is_admin: false })
   drawerOpen.value = true
+}
+
+function onAddRoleChange() {
+  if (form.role === '系统管理员' || form.role === '指导老师') {
+    form.is_admin = true
+  } else {
+    form.is_admin = false
+  }
 }
 
 async function submitMember() {
@@ -381,7 +407,14 @@ async function submitMember() {
   }
   saving.value = true
   try {
-    const res = await apiFetch('/users', { method: 'POST', body: { ...form } })
+    const { is_admin, ...createPayload } = form
+    const res = await apiFetch('/users', { method: 'POST', body: createPayload })
+    if (is_admin && res?.user && !res.user.is_admin) {
+      await apiFetch(`/users/${res.user.id}`, {
+        method: 'PUT',
+        body: { is_admin: true },
+      })
+    }
     drawerOpen.value = false
     showToast(res.message || '成员已创建', 'success')
     await load()
@@ -409,8 +442,10 @@ function openEdit(m) {
 }
 
 function onEditRoleChange() {
-  if (editForm.role === '管理员') {
+  if (editForm.role === '系统管理员' || editForm.role === '指导老师' || editForm.role === '管理员') {
     editForm.is_admin = true
+  } else {
+    editForm.is_admin = false
   }
 }
 

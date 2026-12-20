@@ -103,18 +103,19 @@ type createUserReq struct {
 }
 
 var allowedRoles = map[string]bool{
-	"成员":   true,
-	"负责人":  true,
-	"管理员":  true,
-	"指导老师": true,
+	"成员":    true,
+	"负责人":   true,
+	"管理员":   true,
+	"系统管理员": true,
+	"指导老师":  true,
 }
 
 func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	purpose := strings.TrimSpace(r.URL.Query().Get("purpose"))
 	cur := auth.CurrentUser(r.Context())
-	if !auth.HasPermission(cur, "team:manage") {
+	if cur == nil || !cur.IsAdmin {
 		if purpose != "assignee" {
-			writeError(w, http.StatusForbidden, "权限不足")
+			writeError(w, http.StatusForbidden, "仅系统管理员或指导老师可执行此操作")
 			return
 		}
 		list, err := s.Store.ListAssignees(r.Context())
@@ -186,10 +187,10 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	if joined == "" {
 		joined = time.Now().Format("2006-01-02")
 	}
-	isAdmin := role == "管理员"
+	isAdmin := role == "管理员" || role == "系统管理员"
 	perms := []string{}
 	if isAdmin {
-		perms = []string{"team:manage"}
+		perms = []string{"team:manage", "task:manage", "flow:manage", "admin:access"}
 	}
 
 	created, err := s.Store.CreateUser(r.Context(), &store.User{
@@ -382,7 +383,7 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	if req.IsAdmin != nil {
 		isAdmin = *req.IsAdmin
 	} else if req.Role != nil {
-		isAdmin = role == "管理员"
+		isAdmin = role == "管理员" || role == "系统管理员"
 	}
 
 	perms := existing.Permissions
@@ -390,7 +391,7 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		perms = *req.Permissions
 	} else if req.IsAdmin != nil || req.Role != nil {
 		if isAdmin {
-			perms = []string{"team:manage"}
+			perms = []string{"team:manage", "task:manage", "flow:manage", "admin:access"}
 		} else {
 			perms = []string{}
 		}

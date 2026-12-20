@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -148,6 +149,10 @@ func seedDefaultAdmin(ctx context.Context, st store.Store, cfg config.Config, lo
 	if count > 0 {
 		return nil
 	}
+	if strings.TrimSpace(cfg.DefaultAdminPassword) == "" {
+		logger.Info("no users found; open the web UI to complete first-run admin setup (/setup)")
+		return nil
+	}
 	hash, err := auth.HashPassword(cfg.DefaultAdminPassword)
 	if err != nil {
 		return err
@@ -160,7 +165,7 @@ func seedDefaultAdmin(ctx context.Context, st store.Store, cfg config.Config, lo
 		JoinedAt:           time.Now().Format("2006-01-02"),
 		Initials:           "管理",
 		IsAdmin:            true,
-		Permissions:        []string{"team:manage"},
+		Permissions:        []string{"team:manage", "task:manage", "flow:manage", "admin:access"},
 		PasswordHash:       hash,
 		MustChangePassword: false,
 		IsActive:           true,

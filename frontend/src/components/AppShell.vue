@@ -92,18 +92,6 @@
               <Check v-if="activeProjectId === p.id" class="w-3.5 h-3.5 shrink-0" />
             </button>
 
-            <template v-if="hasPermission('team:manage')">
-              <div class="my-1 border-t" style="border-color: var(--tb-border);" />
-              <button
-                type="button"
-                class="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs cursor-pointer transition-colors hover:bg-[var(--tb-subtle)]"
-                style="color: var(--tb-accent-text);"
-                @click="openSpaceManager"
-              >
-                <Plus class="w-3.5 h-3.5 shrink-0" />
-                <span>新建或管理空间</span>
-              </button>
-            </template>
           </div>
         </Transition>
       </div>
@@ -145,26 +133,24 @@
           </router-link>
         </div>
 
-        <div v-if="hasPermission('team:manage')" class="space-y-1">
-          <div class="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider" style="color: var(--tb-text-muted);">管理与安全</div>
-          <router-link
-            v-for="item in adminNav"
-            :key="item.to"
-            :to="item.to"
-            class="flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all"
-            :style="isActive(item.to)
-              ? 'background: var(--tb-surface); color: var(--tb-text); font-weight: 600; box-shadow: var(--tb-shadow-sm);'
-              : 'color: var(--tb-text-secondary);'"
-            @click="mobileMenuOpen = false"
-          >
-            <component :is="item.icon" class="w-[18px] h-[18px] shrink-0" :style="isActive(item.to) ? 'color: var(--tb-accent);' : 'opacity: 0.78;'" />
-            <span class="truncate">{{ item.label }}</span>
-          </router-link>
-        </div>
       </nav>
 
-      <!-- User Footer Card -->
-      <div class="pt-4 mt-auto">
+      <!-- Admin Console Entry (is_admin only) & User Footer Card -->
+      <div class="pt-4 mt-auto space-y-2.5">
+        <router-link
+          v-if="user?.is_admin"
+          to="/admin/overview"
+          class="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-[13px] font-medium border transition-colors hover:opacity-90"
+          style="background: var(--tb-accent-soft); border-color: color-mix(in srgb, var(--tb-accent) 28%, transparent); color: var(--tb-accent-text);"
+          @click="mobileMenuOpen = false"
+        >
+          <span class="flex items-center gap-2.5 min-w-0">
+            <Shield class="w-4 h-4 shrink-0" />
+            <span class="truncate">管理后台</span>
+          </span>
+          <ArrowUpRight class="w-3.5 h-3.5 shrink-0 opacity-75" />
+        </router-link>
+
         <div
           class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl"
           style="background: var(--tb-surface); box-shadow: var(--tb-shadow-sm);"
@@ -233,6 +219,17 @@
           </div>
 
           <div class="flex items-center gap-2 shrink-0">
+            <router-link
+              v-if="user?.is_admin"
+              to="/admin/overview"
+              class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors hover:opacity-90"
+              style="background: var(--tb-accent-soft); border-color: color-mix(in srgb, var(--tb-accent) 28%, transparent); color: var(--tb-accent-text);"
+              title="进入管理后台"
+            >
+              <Shield class="w-3.5 h-3.5 shrink-0" />
+              <span class="hidden sm:inline">管理后台</span>
+            </router-link>
+
             <button
               type="button"
               class="p-2 sm:hidden rounded-xl cursor-pointer hover:bg-[var(--tb-hover)]"
@@ -395,128 +392,6 @@
     <!-- Command Palette -->
     <CommandPalette :open="cmdOpen" @close="cmdOpen = false" />
 
-    <!-- Space Management Drawer (team:manage) -->
-    <SlideDrawer
-      :open="spaceDrawerOpen"
-      subtitle="空间管理"
-      title="项目空间设置"
-      @close="spaceDrawerOpen = false"
-    >
-      <div class="space-y-6">
-        <!-- Create / Edit Space Form -->
-        <form class="p-4 rounded-xl border space-y-3" style="background: var(--tb-subtle); border-color: var(--tb-border);" @submit.prevent="saveSpace">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold">{{ editingSpaceId ? '编辑项目空间' : '+ 新建项目空间' }}</span>
-            <button
-              v-if="editingSpaceId"
-              type="button"
-              class="text-[11px] underline cursor-pointer"
-              style="color: var(--tb-text-muted);"
-              @click="resetSpaceForm"
-            >取消编辑</button>
-          </div>
-          <div class="grid grid-cols-2 gap-2.5">
-            <div class="space-y-1">
-              <label class="text-[11px] font-medium" style="color: var(--tb-text-secondary);">空间名称 *</label>
-              <input v-model="spaceForm.name" type="text" class="tb-input !py-1.5 text-xs" placeholder="如：前端重构" maxlength="60" required />
-            </div>
-            <div class="space-y-1">
-              <label class="text-[11px] font-medium" style="color: var(--tb-text-secondary);">标识 Key *</label>
-              <input
-                v-model="spaceForm.key_code"
-                type="text"
-                class="tb-input !py-1.5 text-xs font-mono uppercase"
-                placeholder="如：FE"
-                maxlength="16"
-                required
-              />
-            </div>
-          </div>
-          <div class="space-y-1">
-            <label class="text-[11px] font-medium" style="color: var(--tb-text-secondary);">描述</label>
-            <input v-model="spaceForm.description" type="text" class="tb-input !py-1.5 text-xs" placeholder="可选，简要说明空间用途" />
-          </div>
-          <div class="flex items-center justify-between gap-2 pt-1">
-            <div class="flex items-center gap-1.5">
-              <span class="text-[11px] mr-1" style="color: var(--tb-text-secondary);">颜色：</span>
-              <button
-                v-for="c in PROJECT_COLORS"
-                :key="c.key"
-                type="button"
-                class="w-5 h-5 rounded-full cursor-pointer transition-transform"
-                :class="spaceForm.color === c.key ? 'scale-115 ring-2 ring-offset-1 ring-[var(--tb-text)]' : 'opacity-75 hover:opacity-100'"
-                :style="`background: ${c.hex};`"
-                :title="c.label"
-                @click="spaceForm.color = c.key"
-              />
-            </div>
-            <button type="submit" class="tb-btn-primary !py-1.5 !px-3 text-xs" :disabled="spaceSaving">
-              {{ spaceSaving ? '保存中…' : (editingSpaceId ? '保存修改' : '创建空间') }}
-            </button>
-          </div>
-          <p v-if="spaceErr" class="text-xs px-2.5 py-1.5 rounded-md" style="background: var(--tb-danger-soft); color: var(--tb-danger);">{{ spaceErr }}</p>
-        </form>
-
-        <!-- Existing Spaces List -->
-        <div class="space-y-2">
-          <div class="text-xs font-semibold" style="color: var(--tb-text-secondary);">已有空间（{{ projects.length }}）</div>
-          <div class="space-y-2">
-            <div
-              v-for="p in projects"
-              :key="p.id"
-              class="p-3 rounded-xl border flex items-center justify-between gap-2"
-              style="background: var(--tb-surface); border-color: var(--tb-border);"
-            >
-              <div class="flex items-center gap-2.5 min-w-0">
-                <span class="w-2.5 h-2.5 rounded-full shrink-0" :style="`background: ${projectColorHex(p.color)};`" />
-                <div class="min-w-0">
-                  <div class="flex items-center gap-1.5">
-                    <span class="text-xs font-semibold truncate">{{ p.name }}</span>
-                    <span class="text-[10px] font-mono px-1.5 py-0.2 rounded" style="background: var(--tb-subtle); color: var(--tb-text-muted);">{{ p.key_code }}</span>
-                    <span v-if="p.id === 1" class="text-[10px] px-1.5 py-0.2 rounded" style="background: var(--tb-accent-soft); color: var(--tb-accent-text);">默认</span>
-                    <span v-if="p.is_archived" class="text-[10px] px-1.5 py-0.2 rounded" style="background: var(--tb-subtle); color: var(--tb-text-muted);">已归档</span>
-                  </div>
-                  <div v-if="p.description" class="text-[11px] truncate" style="color: var(--tb-text-muted);">{{ p.description }}</div>
-                </div>
-              </div>
-
-              <div class="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  class="p-1.5 rounded-lg cursor-pointer hover:bg-[var(--tb-subtle)]"
-                  style="color: var(--tb-text-secondary);"
-                  title="编辑"
-                  @click="startEditSpace(p)"
-                >
-                  <Pencil class="w-3.5 h-3.5" />
-                </button>
-                <button
-                  v-if="p.id !== 1"
-                  type="button"
-                  class="p-1.5 rounded-lg cursor-pointer hover:bg-[var(--tb-subtle)]"
-                  style="color: var(--tb-text-secondary);"
-                  :title="p.is_archived ? '取消归档' : '归档'"
-                  @click="toggleArchiveSpace(p)"
-                >
-                  <Archive class="w-3.5 h-3.5" />
-                </button>
-                <button
-                  v-if="p.id !== 1"
-                  type="button"
-                  class="p-1.5 rounded-lg cursor-pointer hover:bg-[var(--tb-danger-soft)]"
-                  style="color: var(--tb-danger);"
-                  title="删除空间"
-                  @click="removeSpace(p)"
-                >
-                  <Trash2 class="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </SlideDrawer>
-
     <!-- Force Password Change Modal -->
     <div
       v-if="user?.must_change_password"
@@ -561,31 +436,28 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  LayoutDashboard, KanbanSquare, GitPullRequestArrow, Users, ShieldCheck,
-  UserCircle, Search, LogOut, Menu, Sun, Moon, Lock, Webhook, Zap, Bell,
-  CheckCheck, ChevronsUpDown, Check, Plus, Pencil, Trash2, Archive,
-  WifiOff, RefreshCw,
+  LayoutDashboard, KanbanSquare, GitPullRequestArrow, Shield, ArrowUpRight,
+  UserCircle, Search, LogOut, Menu, Sun, Moon, Lock, Bell,
+  CheckCheck, ChevronsUpDown, Check, WifiOff, RefreshCw,
 } from 'lucide-vue-next'
 import CommandPalette from './CommandPalette.vue'
-import SlideDrawer from './SlideDrawer.vue'
 import { useAuth } from '../stores/auth'
 import { useTheme } from '../stores/theme'
 import { useRealtime } from '../stores/realtime'
-import { useProjects, PROJECT_COLORS } from '../stores/projects'
+import { useProjects } from '../stores/projects'
 import { useNotifications } from '../stores/notifications'
 
 const route = useRoute()
 const router = useRouter()
-const { user, todoCount, toast, hasPermission, logout, changePassword, refreshTodoCount, showToast } = useAuth()
+const { user, todoCount, toast, logout, changePassword, refreshTodoCount, showToast } = useAuth()
 const { isDark, toggleTheme } = useTheme()
 const { isOnline, sseState, connect, disconnect, onEvent } = useRealtime()
 const {
-  projects, visibleProjects, activeProjectId, activeProject,
-  setActiveProject, fetchProjects, createProject, updateProject, deleteProject,
-  resetProjects, projectColorHex,
+  visibleProjects, activeProjectId, activeProject,
+  setActiveProject, fetchProjects, resetProjects, projectColorHex,
 } = useProjects()
 const {
   items: notifications, unreadCount, loading: notifLoading,
@@ -599,14 +471,9 @@ const newPwd = ref('')
 const pwdErr = ref('')
 const pwdSaving = ref(false)
 
-// Space switcher & manager
+// Space switcher
 const spaceMenuOpen = ref(false)
 const spaceMenuRef = ref(null)
-const spaceDrawerOpen = ref(false)
-const editingSpaceId = ref(null)
-const spaceSaving = ref(false)
-const spaceErr = ref('')
-const spaceForm = reactive({ name: '', key_code: '', description: '', color: 'indigo' })
 
 // Notifications popover
 const notifOpen = ref(false)
@@ -624,12 +491,6 @@ const workspaceNav = computed(() => [
   { to: '/flows', label: '审批中心', shortLabel: '审批', icon: GitPullRequestArrow, badge: todoCount.value },
 ])
 const mobileTabs = computed(() => workspaceNav.value)
-const adminNav = [
-  { to: '/team', label: '成员与权限', icon: Users },
-  { to: '/audit', label: '审计日志', icon: ShieldCheck },
-  { to: '/webhooks', label: 'Webhook 集成', icon: Webhook },
-  { to: '/automations', label: '自动化规则', icon: Zap },
-]
 
 function isActive(path) {
   return route.path === path || route.path.startsWith(path + '/')
@@ -654,81 +515,6 @@ function selectSpace(id) {
   setActiveProject(id)
   spaceMenuOpen.value = false
   mobileMenuOpen.value = false
-}
-
-function resetSpaceForm() {
-  editingSpaceId.value = null
-  spaceErr.value = ''
-  Object.assign(spaceForm, { name: '', key_code: '', description: '', color: 'indigo' })
-}
-
-function openSpaceManager() {
-  spaceMenuOpen.value = false
-  mobileMenuOpen.value = false
-  resetSpaceForm()
-  spaceDrawerOpen.value = true
-}
-
-function startEditSpace(p) {
-  editingSpaceId.value = p.id
-  spaceErr.value = ''
-  Object.assign(spaceForm, {
-    name: p.name || '',
-    key_code: p.key_code || '',
-    description: p.description || '',
-    color: p.color || 'indigo',
-  })
-}
-
-async function saveSpace() {
-  spaceErr.value = ''
-  const name = spaceForm.name.trim()
-  const key_code = spaceForm.key_code.trim().toUpperCase()
-  if (!name || !key_code) {
-    spaceErr.value = '空间名称和标识不能为空'
-    return
-  }
-  spaceSaving.value = true
-  try {
-    const payload = {
-      name,
-      key_code,
-      description: spaceForm.description.trim(),
-      color: spaceForm.color,
-    }
-    if (editingSpaceId.value) {
-      await updateProject(editingSpaceId.value, payload)
-      showToast('项目空间已更新', 'success')
-    } else {
-      const created = await createProject(payload)
-      setActiveProject(created.id)
-      showToast('项目空间已创建', 'success')
-    }
-    resetSpaceForm()
-  } catch (err) {
-    spaceErr.value = err.message || '保存失败'
-  } finally {
-    spaceSaving.value = false
-  }
-}
-
-async function toggleArchiveSpace(p) {
-  try {
-    await updateProject(p.id, { is_archived: !p.is_archived })
-    showToast(p.is_archived ? '已取消归档' : '空间已归档', 'success')
-  } catch (err) {
-    showToast(err.message || '操作失败', 'error')
-  }
-}
-
-async function removeSpace(p) {
-  if (!confirm(`确定删除空间「${p.name}」吗？`)) return
-  try {
-    await deleteProject(p.id)
-    showToast('项目空间已删除', 'success')
-  } catch (err) {
-    showToast(err.message || '删除失败', 'error')
-  }
 }
 
 function toggleNotifications() {

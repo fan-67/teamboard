@@ -173,7 +173,7 @@ export async function apiFetch(path, options = {}) {
         typeof window !== 'undefined'
           ? window.location.pathname
           : router.currentRoute.value?.path
-      if (currentPath !== '/login') {
+      if (currentPath !== '/login' && currentPath !== '/setup') {
         router.replace('/login')
       }
       const err = new Error(extractErrorMessage(data))

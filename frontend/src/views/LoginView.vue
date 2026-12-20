@@ -72,7 +72,7 @@
       </form>
 
       <p class="text-center text-[11px]" style="color: var(--tb-text-muted);">
-        Go + Vue 3 · 单二进制交付 · SQLite / PostgreSQL
+        请联系系统管理员获取账号 · TeamBoard
       </p>
     </div>
   </div>

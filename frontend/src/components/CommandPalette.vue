@@ -55,6 +55,7 @@ import { useRouter } from 'vue-router'
 import {
   Search, LayoutDashboard, KanbanSquare, GitPullRequestArrow,
   Users, ShieldCheck, Webhook, Zap, UserCircle, Sun, Moon, Plus,
+  Gauge, Layers, FileCheck2,
 } from 'lucide-vue-next'
 import { useAuth } from '../stores/auth'
 import { useTheme } from '../stores/theme'
@@ -63,7 +64,7 @@ const props = defineProps({ open: { type: Boolean, default: false } })
 const emit = defineEmits(['close'])
 
 const router = useRouter()
-const { hasPermission } = useAuth()
+const { user } = useAuth()
 const { isDark, toggleTheme } = useTheme()
 
 const query = ref('')
@@ -85,12 +86,15 @@ const commands = computed(() => {
       action: () => toggleTheme(),
     },
   ]
-  if (hasPermission('team:manage')) {
+  if (user.value?.is_admin) {
     list.splice(4, 0,
-      { id: 'go-team', label: '前往 成员与权限', hint: '管理', icon: Users, action: () => router.push('/team') },
-      { id: 'go-audit', label: '前往 审计日志', hint: '管理', icon: ShieldCheck, action: () => router.push('/audit') },
-      { id: 'go-webhooks', label: '前往 Webhook 集成', hint: '管理', icon: Webhook, action: () => router.push('/webhooks') },
-      { id: 'go-automations', label: '前往 自动化规则', hint: '管理', icon: Zap, action: () => router.push('/automations') },
+      { id: 'go-admin-overview', label: '前往 管理后台概览', hint: '管理后台', icon: Gauge, action: () => router.push('/admin/overview') },
+      { id: 'go-admin-members', label: '前往 成员与权限', hint: '管理后台', icon: Users, action: () => router.push('/admin/members') },
+      { id: 'go-admin-projects', label: '前往 空间管理', hint: '管理后台', icon: Layers, action: () => router.push('/admin/projects') },
+      { id: 'go-admin-templates', label: '前往 审批模板', hint: '管理后台', icon: FileCheck2, action: () => router.push('/admin/templates') },
+      { id: 'go-admin-automations', label: '前往 自动化规则', hint: '管理后台', icon: Zap, action: () => router.push('/admin/automations') },
+      { id: 'go-admin-webhooks', label: '前往 Webhook 集成', hint: '管理后台', icon: Webhook, action: () => router.push('/admin/webhooks') },
+      { id: 'go-admin-audit', label: '前往 审计日志', hint: '管理后台', icon: ShieldCheck, action: () => router.push('/admin/audit') },
     )
   }
   return list

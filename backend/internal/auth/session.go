@@ -164,6 +164,18 @@ func RequireActive(next http.Handler) http.Handler {
 	})
 }
 
+// RequireAdmin enforces that the authenticated user holds administrator privileges.
+func RequireAdmin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u := CurrentUser(r.Context())
+		if u == nil || !u.IsAdmin {
+			writeJSONErr(w, http.StatusForbidden, "仅系统管理员或指导老师可执行此操作")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // RequirePermission enforces RBAC permission on top of RequireActive.
 func RequirePermission(perm string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {

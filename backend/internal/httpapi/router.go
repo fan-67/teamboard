@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -34,6 +35,7 @@ type Server struct {
 	Notify     *notify.Dispatcher
 	Webhook    *notify.WebhookNotifier
 	Automation *automation.Engine
+	setupMu    sync.Mutex
 }
 
 // NewRouter builds the chi router with security headers, API routes, and embedded SPA fallback.
@@ -61,7 +63,9 @@ func NewRouter(s *Server) http.Handler {
 		tr.Get("/api/healthz", s.handleHealth)
 		tr.Get("/api/readyz", s.handleReady)
 
-		// Public auth routes
+		// Public auth & setup routes
+		tr.Get("/api/setup/status", s.handleSetupStatus)
+		tr.Post("/api/setup/init", s.handleSetupInit)
 		tr.Post("/api/auth/login", s.handleLogin)
 		tr.Post("/api/auth/logout", s.handleLogout)
 
@@ -78,15 +82,15 @@ func NewRouter(s *Server) http.Handler {
 				// Users
 				ar.Put("/api/users/me", s.handleUpdateMe)
 				ar.Get("/api/users", s.handleListUsers)
-				ar.With(auth.RequirePermission("team:manage")).Post("/api/users", s.handleCreateUser)
-				ar.With(auth.RequirePermission("team:manage")).Put("/api/users/{id}", s.handleAdminUpdateUser)
-				ar.With(auth.RequirePermission("team:manage")).Post("/api/users/{id}/reset-password", s.handleResetUserPassword)
+				ar.With(auth.RequireAdmin).Post("/api/users", s.handleCreateUser)
+				ar.With(auth.RequireAdmin).Put("/api/users/{id}", s.handleAdminUpdateUser)
+				ar.With(auth.RequireAdmin).Post("/api/users/{id}/reset-password", s.handleResetUserPassword)
 
 				// Projects
 				ar.Get("/api/projects", s.handleListProjects)
-				ar.With(auth.RequirePermission("team:manage")).Post("/api/projects", s.handleCreateProject)
-				ar.With(auth.RequirePermission("team:manage")).Put("/api/projects/{id}", s.handleUpdateProject)
-				ar.With(auth.RequirePermission("team:manage")).Delete("/api/projects/{id}", s.handleDeleteProject)
+				ar.With(auth.RequireAdmin).Post("/api/projects", s.handleCreateProject)
+				ar.With(auth.RequireAdmin).Put("/api/projects/{id}", s.handleUpdateProject)
+				ar.With(auth.RequireAdmin).Delete("/api/projects/{id}", s.handleDeleteProject)
 
 				// Tasks, Comments & Subtasks
 				ar.Get("/api/tasks", s.handleListTasks)
@@ -102,9 +106,9 @@ func NewRouter(s *Server) http.Handler {
 
 				// Flows
 				ar.Get("/api/flows/templates", s.handleListFlowTemplates)
-				ar.With(auth.RequirePermission("team:manage")).Post("/api/flows/templates", s.handleCreateFlowTemplate)
-				ar.With(auth.RequirePermission("team:manage")).Put("/api/flows/templates/{id}", s.handleUpdateFlowTemplate)
-				ar.With(auth.RequirePermission("team:manage")).Delete("/api/flows/templates/{id}", s.handleDeleteFlowTemplate)
+				ar.With(auth.RequireAdmin).Post("/api/flows/templates", s.handleCreateFlowTemplate)
+				ar.With(auth.RequireAdmin).Put("/api/flows/templates/{id}", s.handleUpdateFlowTemplate)
+				ar.With(auth.RequireAdmin).Delete("/api/flows/templates/{id}", s.handleDeleteFlowTemplate)
 				ar.Get("/api/flows/instances", s.handleListFlowInstances)
 				ar.Post("/api/flows/instances", s.handleCreateFlowInstance)
 				ar.Get("/api/flows/instances/{id}", s.handleGetFlowInstance)
@@ -122,23 +126,24 @@ func NewRouter(s *Server) http.Handler {
 				ar.Post("/api/notifications/read", s.handleMarkNotificationsRead)
 
 				// Webhooks
-				ar.With(auth.RequirePermission("team:manage")).Get("/api/webhooks", s.handleListWebhooks)
-				ar.With(auth.RequirePermission("team:manage")).Post("/api/webhooks", s.handleCreateWebhook)
-				ar.With(auth.RequirePermission("team:manage")).Put("/api/webhooks/{id}", s.handleUpdateWebhook)
-				ar.With(auth.RequirePermission("team:manage")).Delete("/api/webhooks/{id}", s.handleDeleteWebhook)
-				ar.With(auth.RequirePermission("team:manage")).Post("/api/webhooks/{id}/test", s.handleTestWebhook)
+				ar.With(auth.RequireAdmin).Get("/api/webhooks", s.handleListWebhooks)
+				ar.With(auth.RequireAdmin).Post("/api/webhooks", s.handleCreateWebhook)
+				ar.With(auth.RequireAdmin).Put("/api/webhooks/{id}", s.handleUpdateWebhook)
+				ar.With(auth.RequireAdmin).Delete("/api/webhooks/{id}", s.handleDeleteWebhook)
+				ar.With(auth.RequireAdmin).Post("/api/webhooks/{id}/test", s.handleTestWebhook)
 
 				// Automations
-				ar.With(auth.RequirePermission("team:manage")).Get("/api/automations", s.handleListAutomations)
-				ar.With(auth.RequirePermission("team:manage")).Post("/api/automations", s.handleCreateAutomation)
-				ar.With(auth.RequirePermission("team:manage")).Put("/api/automations/{id}", s.handleUpdateAutomation)
-				ar.With(auth.RequirePermission("team:manage")).Delete("/api/automations/{id}", s.handleDeleteAutomation)
-				ar.With(auth.RequirePermission("team:manage")).Get("/api/automations/runs", s.handleListAutomationRuns)
-				ar.With(auth.RequirePermission("team:manage")).Post("/api/automations/{id}/test", s.handleTestAutomation)
+				ar.With(auth.RequireAdmin).Get("/api/automations", s.handleListAutomations)
+				ar.With(auth.RequireAdmin).Post("/api/automations", s.handleCreateAutomation)
+				ar.With(auth.RequireAdmin).Put("/api/automations/{id}", s.handleUpdateAutomation)
+				ar.With(auth.RequireAdmin).Delete("/api/automations/{id}", s.handleDeleteAutomation)
+				ar.With(auth.RequireAdmin).Get("/api/automations/runs", s.handleListAutomationRuns)
+				ar.With(auth.RequireAdmin).Post("/api/automations/{id}/test", s.handleTestAutomation)
 
-				// Stats & Audit
+				// Stats, Admin Overview & Audit
 				ar.Get("/api/stats/dashboard", s.handleDashboardStats)
-				ar.With(auth.RequirePermission("team:manage")).Get("/api/audit", s.handleListAuditLogs)
+				ar.With(auth.RequireAdmin).Get("/api/admin/stats", s.handleAdminStats)
+				ar.With(auth.RequireAdmin).Get("/api/audit", s.handleListAuditLogs)
 			})
 		})
 	})
