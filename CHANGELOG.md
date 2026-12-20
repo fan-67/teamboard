@@ -1,0 +1,34 @@
+# Changelog
+
+All notable changes to **TeamBoard** are documented in this file.
+
+## [v0.2.1] - 2026-12-20
+
+### Added
+- **Built-in Automatic SQLite Hot Backup & Rotation**: Scheduled background `VACUUM INTO` hot backups (`BACKUP_ENABLED`, `BACKUP_INTERVAL_HOURS`, `BACKUP_RETAIN_DAYS`, `BACKUP_DIR`) with automatic pruning of expired snapshots.
+- **Admin Backup Panel**: One-click manual hot backup, snapshot listing, download, and deletion inside `/admin/overview` (with strict path-traversal protection and audit logging).
+- **Linux Production Ops Suite**: Added hardened `deploy/teamboard.service` (`systemd`), `deploy/Caddyfile.example`, `deploy/nginx.conf.example` (SSE-ready `proxy_buffering off`), and `deploy/DEPLOYMENT.md`.
+- **Open-Source Governance**: Added official GNU **AGPL-3.0** `LICENSE`, `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`, GitHub Issue/PR templates, and UI screenshots in `docs/screenshots/`.
+
+### Improved
+- Added `.dockerignore` reducing Linux Docker build context from ~87 MB to ~8 KB.
+- Made `deploy/docker-compose.yml` `.env` file optional (`required: false`) for zero-friction fresh deployments.
+
+## [v0.2.0] - 2026-12-20
+
+### Added
+- **First-Run Setup Wizard (`/setup`)**: Eliminated hardcoded default credentials; fresh deployments guide the admin through creating a custom account, strong password, workspace name, and initial members.
+- **Dual Console Architecture**: Separated end-user collaboration workspace (`/dashboard`, `/tasks`, `/flows`) from dedicated Admin Console (`/admin/*`) protected by strict `auth.RequireAdmin` RBAC.
+- **Multi-Project Spaces**: Independent project workspaces with a zero-friction default space.
+- **Task Collaboration**: Inline editing in slide drawer, tags, subtask checklists with progress sync, and task comments.
+- **Enterprise Approval Workflows**: Multi-level sequential approval steps, CC (`抄送给我`), admin flow template management (`/admin/templates`), server-enforced fixed approval chains, mandatory CC recipients, and anti-self-approval guardrails.
+- **No-Code Automation Engine (`/admin/automations`)**: Declarative `Trigger → Condition → Action` rules with loop guard, preset templates, test runner, and execution logs.
+- **Realtime & Notifications**: Native SSE (`GET /api/events`), in-app notification bell, and SSRF-safe HMAC-SHA256 generic Webhooks (`/admin/webhooks`).
+- **One-Click Exports**: Markdown weekly report preview/copy/download and UTF-8 BOM CSV task export.
+- **Weak-Network & Mobile Optimizations**: Go Gzip compression (excluding SSE), `immutable` hashed asset caching, Vue route lazy loading, `AbortController` timeouts + idempotent `GET` retries, optimistic Kanban/subtask updates, and mobile bottom-tab / swipe-Kanban UX.
+
+## [v0.1.0] - 2026-12-20
+
+### Added
+- Initial pure-Go (`chi/v5`, `CGO_ENABLED=0`) + Vue 3 single-binary architecture with pluggable multi-database seam (SQLite WAL read/write pool split & PostgreSQL `pgx/v5`).
+- Full CI/CD pipeline: Gitleaks secret scan, `npm audit`, `gofmt`/`go vet`/`go test -race`, performance regression gate, `govulncheck`, PostgreSQL 17 smoke test, and multi-platform release automation.

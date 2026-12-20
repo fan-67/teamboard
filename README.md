@@ -158,6 +158,9 @@ teamboard/
 
 ---
 
-## 开源协议
+## 开源协议与社区文档
 
-本项目采用 **[GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE)** 协议开源。
+- 协议：**[GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE)**
+- 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md)
+- 安全策略：[SECURITY.md](SECURITY.md)
+- 更新日志：[CHANGELOG.md](CHANGELOG.md)
