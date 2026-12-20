@@ -34,6 +34,29 @@ func decorateTask(t store.Task) taskResp {
 	return taskResp{Task: t, IsOverdue: overdue}
 }
 
+func taskEventPayload(t *store.Task) map[string]any {
+	if t == nil {
+		return nil
+	}
+	var assigneeVal int64
+	if t.AssigneeID != nil {
+		assigneeVal = *t.AssigneeID
+	}
+	tags := t.Tags
+	if tags == nil {
+		tags = []string{}
+	}
+	return map[string]any{
+		"title":       t.Title,
+		"status":      t.Status,
+		"priority":    t.Priority,
+		"project_id":  t.ProjectID,
+		"assignee_id": assigneeVal,
+		"creator_id":  t.CreatorID,
+		"tags":        tags,
+	}
+}
+
 type taskPayload struct {
 	ProjectID   int64    `json:"project_id"`
 	Title       string   `json:"title"`
@@ -207,6 +230,7 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		Body:         fmt.Sprintf("%s 创建了任务「%s」", cur.Name, created.Title),
 		Link:         fmt.Sprintf("/tasks?id=%d", created.ID),
 		RecipientIDs: collectRecipients(created.AssigneeID),
+		Payload:      taskEventPayload(created),
 	})
 	writeJSON(w, http.StatusCreated, decorateTask(*created))
 }
@@ -281,6 +305,7 @@ func (s *Server) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
 		Body:         fmt.Sprintf("%s 更新了任务「%s」（状态：%s）", cur.Name, updated.Title, updated.Status),
 		Link:         fmt.Sprintf("/tasks?id=%d", updated.ID),
 		RecipientIDs: collectRecipients(&existing.CreatorID, updated.AssigneeID),
+		Payload:      taskEventPayload(updated),
 	})
 	writeJSON(w, http.StatusOK, decorateTask(*updated))
 }
@@ -318,6 +343,7 @@ func (s *Server) handleDeleteTask(w http.ResponseWriter, r *http.Request) {
 		Title:        "任务已删除：" + existing.Title,
 		Body:         fmt.Sprintf("%s 删除了任务「%s」", cur.Name, existing.Title),
 		RecipientIDs: collectRecipients(&existing.CreatorID, existing.AssigneeID),
+		Payload:      taskEventPayload(existing),
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"status": "success", "message": "任务已删除", "id": id})
 }
@@ -367,6 +393,7 @@ func (s *Server) handleCreateTaskComment(w http.ResponseWriter, r *http.Request)
 		Body:         fmt.Sprintf("%s 评论了「%s」：%s", cur.Name, task.Title, content),
 		Link:         fmt.Sprintf("/tasks?id=%d", taskID),
 		RecipientIDs: collectRecipients(&task.CreatorID, task.AssigneeID),
+		Payload:      taskEventPayload(task),
 	})
 	writeJSON(w, http.StatusCreated, created)
 }

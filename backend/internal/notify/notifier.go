@@ -259,6 +259,12 @@ func (w *WebhookNotifier) SendWebhook(ctx context.Context, wh store.Webhook, ev 
 	return statusStr, "", nil
 }
 
+// SendToWebhook delivers a single event to the given webhook and returns any delivery error.
+func (w *WebhookNotifier) SendToWebhook(ctx context.Context, wh store.Webhook, ev events.Event) error {
+	_, _, err := w.SendWebhook(ctx, wh, ev)
+	return err
+}
+
 func webhookMatchesEvent(subscribed []string, eventType string) bool {
 	for _, ev := range subscribed {
 		if ev == "*" || ev == eventType {

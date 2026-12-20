@@ -255,9 +255,24 @@ type FlowInstance struct {
 	DueDate       string `json:"due_date"`
 	Progress      int    `json:"progress"`
 	Remark        string `json:"remark"`
+	CurrentStep   int    `json:"current_step"`
+	TotalSteps    int    `json:"total_steps"`
 	CreatedAt     string `json:"created_at"`
 	UpdatedAt     string `json:"updated_at"`
 	FinishedAt    string `json:"finished_at,omitempty"`
+}
+
+type FlowStep struct {
+	ID           int64  `json:"id"`
+	InstanceID   int64  `json:"instance_id"`
+	StepOrder    int    `json:"step_order"`
+	ApproverID   int64  `json:"approver_id"`
+	ApproverName string `json:"approver_name"`
+	Initials     string `json:"initials"`
+	Status       string `json:"status"`
+	Comment      string `json:"comment"`
+	ActedAt      string `json:"acted_at"`
+	CreatedAt    string `json:"created_at"`
 }
 
 type FlowLog struct {
@@ -272,7 +287,48 @@ type FlowLog struct {
 
 type FlowDetail struct {
 	FlowInstance
-	Logs []FlowLog `json:"logs"`
+	Logs    []FlowLog         `json:"logs"`
+	Steps   []FlowStep        `json:"steps"`
+	CCUsers []AssigneeSummary `json:"cc_users"`
+}
+
+type AutomationCondition struct {
+	Field string `json:"field"`
+	Op    string `json:"op"`
+	Value string `json:"value"`
+}
+
+type AutomationAction struct {
+	Type   string            `json:"type"`
+	Params map[string]string `json:"params"`
+}
+
+type AutomationRule struct {
+	ID           int64                 `json:"id"`
+	Name         string                `json:"name"`
+	Description  string                `json:"description"`
+	ProjectID    int64                 `json:"project_id"`
+	TriggerEvent string                `json:"trigger_event"`
+	Conditions   []AutomationCondition `json:"conditions"`
+	Actions      []AutomationAction    `json:"actions"`
+	IsActive     bool                  `json:"is_active"`
+	RunCount     int                   `json:"run_count"`
+	LastRunAt    string                `json:"last_run_at"`
+	LastStatus   string                `json:"last_status"`
+	CreatedBy    *int64                `json:"created_by"`
+	CreatedAt    string                `json:"created_at"`
+	UpdatedAt    string                `json:"updated_at"`
+}
+
+type AutomationRun struct {
+	ID        int64  `json:"id"`
+	RuleID    int64  `json:"rule_id"`
+	RuleName  string `json:"rule_name"`
+	EventType string `json:"event_type"`
+	TargetID  int64  `json:"target_id"`
+	Status    string `json:"status"`
+	Summary   string `json:"summary"`
+	CreatedAt string `json:"created_at"`
 }
 
 type AuditLog struct {
@@ -346,7 +402,7 @@ type TaskStore interface {
 type FlowStore interface {
 	ListFlowTemplates(ctx context.Context) ([]FlowTemplate, error)
 	GetFlowTemplate(ctx context.Context, id int64) (*FlowTemplate, error)
-	CreateFlowInstance(ctx context.Context, inst *FlowInstance, createLinkedTask bool) (*FlowDetail, error)
+	CreateFlowInstance(ctx context.Context, inst *FlowInstance, approverIDs []int64, ccUserIDs []int64, createLinkedTask bool) (*FlowDetail, error)
 	ListFlowInstances(ctx context.Context, userID int64, scope string) ([]FlowInstance, error)
 	GetFlowDetail(ctx context.Context, id int64) (*FlowDetail, error)
 	TransitionFlow(ctx context.Context, id, operatorID int64, action, comment string) (*FlowDetail, error)
@@ -372,6 +428,17 @@ type AuditStore interface {
 	ListAuditLogs(ctx context.Context, limit int) ([]AuditLog, error)
 }
 
+type AutomationStore interface {
+	ListAutomationRules(ctx context.Context) ([]AutomationRule, error)
+	ListActiveAutomationRulesByEvent(ctx context.Context, triggerEvent string) ([]AutomationRule, error)
+	GetAutomationRule(ctx context.Context, id int64) (*AutomationRule, error)
+	CreateAutomationRule(ctx context.Context, r *AutomationRule) (*AutomationRule, error)
+	UpdateAutomationRule(ctx context.Context, r *AutomationRule) (*AutomationRule, error)
+	DeleteAutomationRule(ctx context.Context, id int64) error
+	RecordAutomationRun(ctx context.Context, run AutomationRun) error
+	ListAutomationRuns(ctx context.Context, ruleID int64, limit int) ([]AutomationRun, error)
+}
+
 // Store is the database-agnostic persistence seam for TeamBoard.
 // Handlers and services depend ONLY on this interface.
 type Store interface {
@@ -388,4 +455,5 @@ type Store interface {
 	FlowStore
 	NotifyStore
 	AuditStore
+	AutomationStore
 }

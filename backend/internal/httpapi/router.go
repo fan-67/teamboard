@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"teamboard/internal/auth"
+	"teamboard/internal/automation"
 	"teamboard/internal/config"
 	"teamboard/internal/events"
 	"teamboard/internal/notify"
@@ -24,14 +25,15 @@ const Version = "0.2.0"
 
 // Server holds shared dependencies for HTTP handlers.
 type Server struct {
-	Cfg     config.Config
-	Store   store.Store
-	Auth    *auth.Manager
-	Limiter *auth.RateLimiter
-	Bus     *events.Bus
-	SSE     *events.SSEBroker
-	Notify  *notify.Dispatcher
-	Webhook *notify.WebhookNotifier
+	Cfg        config.Config
+	Store      store.Store
+	Auth       *auth.Manager
+	Limiter    *auth.RateLimiter
+	Bus        *events.Bus
+	SSE        *events.SSEBroker
+	Notify     *notify.Dispatcher
+	Webhook    *notify.WebhookNotifier
+	Automation *automation.Engine
 }
 
 // NewRouter builds the chi router with security headers, API routes, and embedded SPA fallback.
@@ -118,6 +120,14 @@ func NewRouter(s *Server) http.Handler {
 				ar.With(auth.RequirePermission("team:manage")).Put("/api/webhooks/{id}", s.handleUpdateWebhook)
 				ar.With(auth.RequirePermission("team:manage")).Delete("/api/webhooks/{id}", s.handleDeleteWebhook)
 				ar.With(auth.RequirePermission("team:manage")).Post("/api/webhooks/{id}/test", s.handleTestWebhook)
+
+				// Automations
+				ar.With(auth.RequirePermission("team:manage")).Get("/api/automations", s.handleListAutomations)
+				ar.With(auth.RequirePermission("team:manage")).Post("/api/automations", s.handleCreateAutomation)
+				ar.With(auth.RequirePermission("team:manage")).Put("/api/automations/{id}", s.handleUpdateAutomation)
+				ar.With(auth.RequirePermission("team:manage")).Delete("/api/automations/{id}", s.handleDeleteAutomation)
+				ar.With(auth.RequirePermission("team:manage")).Get("/api/automations/runs", s.handleListAutomationRuns)
+				ar.With(auth.RequirePermission("team:manage")).Post("/api/automations/{id}/test", s.handleTestAutomation)
 
 				// Stats & Audit
 				ar.Get("/api/stats/dashboard", s.handleDashboardStats)

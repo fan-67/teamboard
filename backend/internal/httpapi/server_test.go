@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"teamboard/internal/auth"
+	"teamboard/internal/automation"
 	"teamboard/internal/config"
 	"teamboard/internal/events"
 	"teamboard/internal/notify"
@@ -71,8 +72,10 @@ func newTestServerWithOptions(t *testing.T, allowPrivateWebhooks bool) (*Server,
 	webhookNotifier := notify.NewWebhookNotifier(st, allowPrivateWebhooks, nil)
 	dispatcher.Register(notify.NewInAppNotifier(st))
 	dispatcher.Register(webhookNotifier)
+	autoEngine := automation.NewEngine(st, bus, webhookNotifier, logger)
 	bus.Subscribe("sse", sseBroker.HandleEvent)
 	bus.Subscribe("notify", dispatcher.HandleEvent)
+	bus.Subscribe("automation", autoEngine.HandleEvent)
 
 	srv := &Server{
 		Cfg:   config.Config{AppEnv: "development", DBDriver: "sqlite", AllowPrivateWebhooks: allowPrivateWebhooks},
@@ -81,11 +84,12 @@ func newTestServerWithOptions(t *testing.T, allowPrivateWebhooks bool) (*Server,
 			Store:      st,
 			SessionTTL: 24 * time.Hour,
 		},
-		Limiter: auth.NewRateLimiter(5, 5*time.Minute),
-		Bus:     bus,
-		SSE:     sseBroker,
-		Notify:  dispatcher,
-		Webhook: webhookNotifier,
+		Limiter:    auth.NewRateLimiter(5, 5*time.Minute),
+		Bus:        bus,
+		SSE:        sseBroker,
+		Notify:     dispatcher,
+		Webhook:    webhookNotifier,
+		Automation: autoEngine,
 	}
 	return srv, NewRouter(srv), st
 }
@@ -678,5 +682,320 @@ func TestMilestone2AProjectsTasksUsersNotifyWebhookSSE(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatalf("timed out waiting for SSE event")
+	}
+}
+
+func createAndActivateUser(t *testing.T, h http.Handler, adminCookie *http.Cookie, username, name, studentID string) (int64, *http.Cookie) {
+	t.Helper()
+	rec := doJSON(h, "POST", "/api/users", map[string]string{
+		"username": username, "name": name, "role": "成员", "student_id": studentID, "college": "计算机学院",
+	}, adminCookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create user %s failed: %d %s", username, rec.Code, rec.Body.String())
+	}
+	var resp struct{ User store.User }
+	_ = json.Unmarshal(rec.Body.Bytes(), &resp)
+	initPass := "tb@" + studentID
+	c := loginCookie(t, h, username, initPass)
+	rec = doJSON(h, "POST", "/api/users/change-password", map[string]string{
+		"old_password": initPass, "new_password": "UserPass!12345",
+	}, c)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("change password %s failed: %d %s", username, rec.Code, rec.Body.String())
+	}
+	for _, ck := range rec.Result().Cookies() {
+		if ck.Name == auth.SessionCookieName {
+			c = ck
+		}
+	}
+	return resp.User.ID, c
+}
+
+func TestMilestone2BMultiStepFlowsAndAutomation(t *testing.T) {
+	srv, h, st := newTestServerWithOptions(t, true)
+	adminCookie := loginCookie(t, h, "admin", "admin123456")
+
+	appID, appCookie := createAndActivateUser(t, h, adminCookie, "applicant", "申请人", "20262001")
+	ap1ID, ap1Cookie := createAndActivateUser(t, h, adminCookie, "approver1", "一级审批", "20262002")
+	ap2ID, ap2Cookie := createAndActivateUser(t, h, adminCookie, "approver2", "二级审批", "20262003")
+	ccID, ccCookie := createAndActivateUser(t, h, adminCookie, "ccuser", "抄送人", "20262004")
+
+	// 1. RBAC & validation on /api/automations
+	if rec := doJSON(h, "GET", "/api/automations", nil, appCookie); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for non-admin on automations, got %d", rec.Code)
+	}
+	if rec := doJSON(h, "POST", "/api/automations", map[string]any{
+		"name": "", "trigger_event": "task.created", "actions": []any{},
+	}, adminCookie); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 for invalid automation rule, got %d", rec.Code)
+	}
+
+	// 2. Create Automation Rules before triggering events
+	// Rule 1: flow.approved + template_name eq 活动审批 -> create_task (high priority to verify loop guard!)
+	rec := doJSON(h, "POST", "/api/automations", map[string]any{
+		"name":          "活动审批通过自动建任务",
+		"description":   "审批通过后自动生成高优执行任务",
+		"trigger_event": "flow.approved",
+		"conditions": []map[string]string{
+			{"field": "template_name", "op": "eq", "value": "活动审批"},
+		},
+		"actions": []map[string]any{
+			{
+				"type": "create_task",
+				"params": map[string]string{
+					"title":       "筹备：{{title}}",
+					"description": "由自动化引擎生成",
+					"priority":    "high",
+					"assignee_id": "applicant",
+				},
+			},
+		},
+		"is_active": true,
+	}, adminCookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create rule 1 failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var rule1 store.AutomationRule
+	_ = json.Unmarshal(rec.Body.Bytes(), &rule1)
+
+	// Rule 2: task.created + priority eq high -> add_tag("紧急") + notify_user(ccID)
+	rec = doJSON(h, "POST", "/api/automations", map[string]any{
+		"name":          "高优任务自动打标通知",
+		"trigger_event": "task.created",
+		"conditions": []map[string]string{
+			{"field": "priority", "op": "eq", "value": "high"},
+		},
+		"actions": []map[string]any{
+			{"type": "add_tag", "params": map[string]string{"tag": "紧急"}},
+			{"type": "notify_user", "params": map[string]string{
+				"target":  "user_id",
+				"user_id": fmt.Sprintf("%d", ccID),
+				"title":   "高优告警：{{title}}",
+				"body":    "触发事件：{{event}}",
+			}},
+		},
+		"is_active": true,
+	}, adminCookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create rule 2 failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var rule2 store.AutomationRule
+	_ = json.Unmarshal(rec.Body.Bytes(), &rule2)
+
+	// 3. Multi-step 2-approver flow + CC user ("活动审批", template_id=2)
+	rec = doJSON(h, "POST", "/api/flows/instances", map[string]any{
+		"template_id":  2,
+		"approver_ids": []int64{ap1ID, ap2ID},
+		"cc_user_ids":  []int64{ccID},
+		"form_data": map[string]any{
+			"title":       "校园黑客松",
+			"due_date":    "2027-05-01",
+			"description": "年度黑客松活动方案",
+		},
+	}, appCookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create multistep flow failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var flowCreated flowDetailResp
+	_ = json.Unmarshal(rec.Body.Bytes(), &flowCreated)
+	if flowCreated.CurrentStep != 1 || flowCreated.TotalSteps != 2 || len(flowCreated.Steps) != 2 || len(flowCreated.CCUsers) != 1 {
+		t.Fatalf("unexpected multistep flow detail: step=%d/%d steps=%d cc=%d",
+			flowCreated.CurrentStep, flowCreated.TotalSteps, len(flowCreated.Steps), len(flowCreated.CCUsers))
+	}
+	if flowCreated.AssigneeID == nil || *flowCreated.AssigneeID != ap1ID {
+		t.Fatalf("expected step 1 assignee=%d, got %v", ap1ID, flowCreated.AssigneeID)
+	}
+
+	// Verify CC scope lists flow & CC user can GET detail
+	rec = doJSON(h, "GET", "/api/flows/instances?type=cc", nil, ccCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list cc flows failed: %d", rec.Code)
+	}
+	var ccList struct {
+		Items []store.FlowInstance `json:"items"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &ccList)
+	if len(ccList.Items) != 1 || ccList.Items[0].ID != flowCreated.ID {
+		t.Fatalf("expected flow in cc list, got %+v", ccList.Items)
+	}
+	if rec := doJSON(h, "GET", fmt.Sprintf("/api/flows/instances/%d", flowCreated.ID), nil, ccCookie); rec.Code != http.StatusOK {
+		t.Fatalf("cc user expected 200 on flow detail, got %d", rec.Code)
+	}
+
+	// Approver 2 cannot approve step 1 yet
+	if rec := doJSON(h, "POST", fmt.Sprintf("/api/flows/instances/%d/approve", flowCreated.ID), map[string]string{"comment": "early"}, ap2Cookie); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for out-of-turn approver2, got %d", rec.Code)
+	}
+
+	// Step 1 approve -> remains pending, advances current_step=2, assignee=ap2ID
+	rec = doJSON(h, "POST", fmt.Sprintf("/api/flows/instances/%d/approve", flowCreated.ID), map[string]string{"comment": "一级同意"}, ap1Cookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("step 1 approve failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var afterStep1 flowDetailResp
+	_ = json.Unmarshal(rec.Body.Bytes(), &afterStep1)
+	if afterStep1.Status != "pending" || afterStep1.CurrentStep != 2 || afterStep1.AssigneeID == nil || *afterStep1.AssigneeID != ap2ID {
+		t.Fatalf("expected pending step 2 assigned to ap2=%d, got status=%s step=%d assignee=%v",
+			ap2ID, afterStep1.Status, afterStep1.CurrentStep, afterStep1.AssigneeID)
+	}
+	if afterStep1.Steps[0].Status != "approved" || afterStep1.Steps[1].Status != "pending" {
+		t.Fatalf("unexpected step statuses: %+v", afterStep1.Steps)
+	}
+
+	// Verify approver 1 sees flow in handled scope & approver 2 sees it in todo scope
+	rec = doJSON(h, "GET", "/api/flows/instances?type=handled", nil, ap1Cookie)
+	var handledList struct {
+		Items []store.FlowInstance `json:"items"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &handledList)
+	if len(handledList.Items) != 1 || handledList.Items[0].ID != flowCreated.ID {
+		t.Fatalf("expected flow in ap1 handled list, got %+v", handledList.Items)
+	}
+
+	// Step 2 approve -> status=approved, notifies applicant + CC, triggers Rule 1 (create_task) without triggering Rule 2 (loop guard!)
+	rec = doJSON(h, "POST", fmt.Sprintf("/api/flows/instances/%d/approve", flowCreated.ID), map[string]string{"comment": "终审通过"}, ap2Cookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("step 2 approve failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var afterStep2 flowDetailResp
+	_ = json.Unmarshal(rec.Body.Bytes(), &afterStep2)
+	if afterStep2.Status != "approved" || afterStep2.Steps[1].Status != "approved" {
+		t.Fatalf("expected approved flow and step 2 approved, got status=%s steps=%+v", afterStep2.Status, afterStep2.Steps)
+	}
+
+	srv.Bus.Wait()
+
+	// Applicant & CC user should have flow.approved notifications
+	appNotifs, _ := st.ListNotifications(context.Background(), appID, 20)
+	ccNotifs, _ := st.ListNotifications(context.Background(), ccID, 20)
+	hasApprovedApp, hasApprovedCC := false, false
+	for _, n := range appNotifs {
+		if n.EventType == "flow.approved" {
+			hasApprovedApp = true
+		}
+	}
+	for _, n := range ccNotifs {
+		if n.EventType == "flow.approved" {
+			hasApprovedCC = true
+		}
+	}
+	if !hasApprovedApp || !hasApprovedCC {
+		t.Fatalf("expected flow.approved notifications for applicant (%v) and CC (%v)", hasApprovedApp, hasApprovedCC)
+	}
+
+	// Rule 1 created a follow-up high-priority task assigned to applicant, and Rule 2 did NOT fire on it (loop guard!)
+	tasks, err := st.ListTasks(context.Background(), 0)
+	if err != nil || len(tasks) != 1 {
+		t.Fatalf("expected 1 auto-created task, got %d (err=%v)", len(tasks), err)
+	}
+	autoTask := tasks[0]
+	if autoTask.Source != "automation" || autoTask.Priority != "high" || autoTask.AssigneeID == nil || *autoTask.AssigneeID != appID || !strings.Contains(autoTask.Title, "校园黑客松") {
+		t.Fatalf("unexpected auto-created task: %+v", autoTask)
+	}
+	if len(autoTask.Tags) != 0 {
+		t.Fatalf("loop guard failed: rule 2 tagged automated task: %+v", autoTask.Tags)
+	}
+
+	// 4. Manual high-priority task triggers Rule 2 (add_tag "紧急" + notify_user ccID)
+	rec = doJSON(h, "POST", "/api/tasks", map[string]any{
+		"title": "服务器扩容", "priority": "high", "status": "todo", "due_date": "2027-05-10",
+	}, adminCookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create manual high task failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var manualTask store.Task
+	_ = json.Unmarshal(rec.Body.Bytes(), &manualTask)
+
+	srv.Bus.Wait()
+
+	updatedManual, err := st.GetTask(context.Background(), manualTask.ID)
+	if err != nil {
+		t.Fatalf("get manual task: %v", err)
+	}
+	hasUrgentTag := false
+	for _, tag := range updatedManual.Tags {
+		if tag == "紧急" {
+			hasUrgentTag = true
+		}
+	}
+	if !hasUrgentTag {
+		t.Fatalf("expected Rule 2 to add tag '紧急', got %+v", updatedManual.Tags)
+	}
+	ccNotifs, _ = st.ListNotifications(context.Background(), ccID, 20)
+	hasAutoNotif := false
+	for _, n := range ccNotifs {
+		if n.EventType == "automation.task.created" && strings.Contains(n.Title, "服务器扩容") {
+			hasAutoNotif = true
+		}
+	}
+	if !hasAutoNotif {
+		t.Fatalf("expected Rule 2 notification for ccuser, got %+v", ccNotifs)
+	}
+
+	// 5. Reject on a multi-step flow skips remaining steps
+	rec = doJSON(h, "POST", "/api/flows/instances", map[string]any{
+		"template_id":  3,
+		"approver_ids": []int64{ap1ID, ap2ID},
+		"cc_user_ids":  []int64{ccID},
+		"form_data":    map[string]any{"title": "预算驳回测试", "amount": "9999", "description": "test"},
+	}, appCookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create reject flow failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var rejFlow flowDetailResp
+	_ = json.Unmarshal(rec.Body.Bytes(), &rejFlow)
+	rec = doJSON(h, "POST", fmt.Sprintf("/api/flows/instances/%d/reject", rejFlow.ID), map[string]string{"comment": "预算超标"}, ap1Cookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("reject flow failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var rejected flowDetailResp
+	_ = json.Unmarshal(rec.Body.Bytes(), &rejected)
+	if rejected.Status != "rejected" || rejected.Steps[0].Status != "rejected" || rejected.Steps[1].Status != "skipped" {
+		t.Fatalf("expected rejected + skipped steps, got %+v", rejected.Steps)
+	}
+
+	// 6. Automation runs list, rule update, rule test, rule delete
+	rec = doJSON(h, "GET", "/api/automations/runs?limit=50", nil, adminCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list runs failed: %d", rec.Code)
+	}
+	var runsResp struct {
+		Items []store.AutomationRun `json:"items"`
+		Total int                   `json:"total"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &runsResp)
+	if runsResp.Total != 2 {
+		t.Fatalf("expected 2 automation runs, got %d (%+v)", runsResp.Total, runsResp.Items)
+	}
+
+	rec = doJSON(h, "POST", fmt.Sprintf("/api/automations/%d/test", rule2.ID), map[string]any{
+		"title": "手动测试高优任务",
+	}, adminCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("test automation failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var testResp struct {
+		Status string              `json:"status"`
+		Run    store.AutomationRun `json:"run"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &testResp)
+	if testResp.Status != "success" || testResp.Run.RuleID != rule2.ID || testResp.Run.Status != "success" {
+		t.Fatalf("unexpected test automation response: %+v", testResp)
+	}
+
+	rec = doJSON(h, "PUT", fmt.Sprintf("/api/automations/%d", rule1.ID), map[string]any{
+		"is_active": false,
+	}, adminCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update automation failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var updatedRule store.AutomationRule
+	_ = json.Unmarshal(rec.Body.Bytes(), &updatedRule)
+	if updatedRule.IsActive || updatedRule.RunCount != 1 {
+		t.Fatalf("unexpected updated rule: %+v", updatedRule)
+	}
+
+	if rec := doJSON(h, "DELETE", fmt.Sprintf("/api/automations/%d", rule1.ID), nil, adminCookie); rec.Code != http.StatusOK {
+		t.Fatalf("delete automation failed: %d %s", rec.Code, rec.Body.String())
 	}
 }

@@ -51,6 +51,12 @@ const routes = [
         meta: { title: 'Webhook 集成', permission: 'team:manage' },
       },
       {
+        path: 'automations',
+        name: 'automations',
+        component: () => import('../views/AutomationsView.vue'),
+        meta: { title: '自动化规则', permission: 'team:manage' },
+      },
+      {
         path: 'personal',
         name: 'personal',
         component: () => import('../views/PersonalView.vue'),

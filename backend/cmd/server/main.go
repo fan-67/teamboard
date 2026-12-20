@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"teamboard/internal/auth"
+	"teamboard/internal/automation"
 	"teamboard/internal/config"
 	"teamboard/internal/events"
 	"teamboard/internal/httpapi"
@@ -85,8 +86,10 @@ func main() {
 	webhookNotifier := notify.NewWebhookNotifier(st, cfg.AllowPrivateWebhooks, nil)
 	dispatcher.Register(notify.NewInAppNotifier(st))
 	dispatcher.Register(webhookNotifier)
+	autoEngine := automation.NewEngine(st, bus, webhookNotifier, logger)
 	bus.Subscribe("sse", sseBroker.HandleEvent)
 	bus.Subscribe("notify", dispatcher.HandleEvent)
+	bus.Subscribe("automation", autoEngine.HandleEvent)
 
 	srv := &httpapi.Server{
 		Cfg:   cfg,
@@ -96,11 +99,12 @@ func main() {
 			SessionTTL:   time.Duration(cfg.SessionTTLHours) * time.Hour,
 			CookieSecure: cfg.CookieSecure,
 		},
-		Limiter: auth.NewRateLimiter(5, 5*time.Minute),
-		Bus:     bus,
-		SSE:     sseBroker,
-		Notify:  dispatcher,
-		Webhook: webhookNotifier,
+		Limiter:    auth.NewRateLimiter(5, 5*time.Minute),
+		Bus:        bus,
+		SSE:        sseBroker,
+		Notify:     dispatcher,
+		Webhook:    webhookNotifier,
+		Automation: autoEngine,
 	}
 
 	httpServer := &http.Server{

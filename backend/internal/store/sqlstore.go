@@ -828,6 +828,7 @@ const flowSelectSQL = `
 	SELECT fi.id, fi.template_id, ft.name, ft.icon, ft.color, fi.title,
 	       fi.applicant_id, COALESCE(ua.name, ''), fi.assignee_id, COALESCE(ub.name, ''),
 	       fi.status, fi.form_data, fi.priority, fi.due_date, fi.progress, fi.remark,
+	       fi.current_step, fi.total_steps,
 	       fi.created_at, fi.updated_at, fi.finished_at
 	FROM flow_instances fi
 	JOIN flow_templates ft ON ft.id = fi.template_id
@@ -841,6 +842,7 @@ func scanFlowInstance(scanner interface{ Scan(...any) error }) (*FlowInstance, e
 		&fi.ID, &fi.TemplateID, &fi.TemplateName, &fi.TemplateIcon, &fi.TemplateColor, &fi.Title,
 		&fi.ApplicantID, &fi.ApplicantName, &assigneeID, &fi.AssigneeName,
 		&fi.Status, &fi.FormDataJSON, &fi.Priority, &fi.DueDate, &fi.Progress, &fi.Remark,
+		&fi.CurrentStep, &fi.TotalSteps,
 		&fi.CreatedAt, &fi.UpdatedAt, &fi.FinishedAt,
 	)
 	if err != nil {
@@ -850,7 +852,22 @@ func scanFlowInstance(scanner interface{ Scan(...any) error }) (*FlowInstance, e
 	return &fi, nil
 }
 
-func (s *SQLStore) CreateFlowInstance(ctx context.Context, inst *FlowInstance, createLinkedTask bool) (*FlowDetail, error) {
+func normalizeUniquePositiveIDs(ids []int64) []int64 {
+	if len(ids) == 0 {
+		return nil
+	}
+	seen := make(map[int64]bool, len(ids))
+	out := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		if id > 0 && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func (s *SQLStore) CreateFlowInstance(ctx context.Context, inst *FlowInstance, approverIDs []int64, ccUserIDs []int64, createLinkedTask bool) (*FlowDetail, error) {
 	now := time.Now().UTC().Format(time.RFC3339)
 	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
@@ -864,14 +881,48 @@ func (s *SQLStore) CreateFlowInstance(ctx context.Context, inst *FlowInstance, c
 	if inst.FormDataJSON == "" {
 		inst.FormDataJSON = "{}"
 	}
+
+	steps := make([]int64, 0, len(approverIDs))
+	for _, aid := range approverIDs {
+		if aid > 0 {
+			steps = append(steps, aid)
+		}
+	}
+	if len(steps) == 0 && inst.AssigneeID != nil && *inst.AssigneeID > 0 {
+		steps = append(steps, *inst.AssigneeID)
+	}
+	assigneeID := inst.AssigneeID
+	totalSteps := 1
+	if len(steps) > 0 {
+		first := steps[0]
+		assigneeID = &first
+		totalSteps = len(steps)
+	}
+
 	id, err := s.insertAndID(ctx, tx, `
-		INSERT INTO flow_instances (template_id, title, applicant_id, assignee_id, status, form_data, priority, due_date, progress, remark, created_at, updated_at, finished_at)
-		VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, 0, ?, ?, ?, '')`,
-		inst.TemplateID, inst.Title, inst.ApplicantID, nullableID(inst.AssigneeID),
-		inst.FormDataJSON, inst.Priority, inst.DueDate, inst.Remark, now, now,
+		INSERT INTO flow_instances (template_id, title, applicant_id, assignee_id, status, form_data, priority, due_date, progress, remark, current_step, total_steps, created_at, updated_at, finished_at)
+		VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, 0, ?, 1, ?, ?, ?, '')`,
+		inst.TemplateID, inst.Title, inst.ApplicantID, nullableID(assigneeID),
+		inst.FormDataJSON, inst.Priority, inst.DueDate, inst.Remark, totalSteps, now, now,
 	)
 	if err != nil {
 		return nil, err
+	}
+	for i, aid := range steps {
+		if _, err := tx.ExecContext(ctx, s.dialect.Rebind(
+			"INSERT INTO flow_steps (instance_id, step_order, approver_id, status, comment, acted_at, created_at) VALUES (?, ?, ?, 'pending', '', '', ?)"),
+			id, i+1, aid, now,
+		); err != nil {
+			return nil, err
+		}
+	}
+	for _, ccID := range normalizeUniquePositiveIDs(ccUserIDs) {
+		if _, err := tx.ExecContext(ctx, s.dialect.Rebind(
+			"INSERT INTO flow_cc (instance_id, user_id, created_at) VALUES (?, ?, ?)"),
+			id, ccID, now,
+		); err != nil {
+			return nil, err
+		}
 	}
 	if _, err := tx.ExecContext(ctx, s.dialect.Rebind(
 		"INSERT INTO flow_logs (instance_id, action, operator_id, comment, created_at) VALUES (?, 'submit', ?, ?, ?)"),
@@ -883,7 +934,7 @@ func (s *SQLStore) CreateFlowInstance(ctx context.Context, inst *FlowInstance, c
 		if _, err := tx.ExecContext(ctx, s.dialect.Rebind(`
 			INSERT INTO tasks (title, assignee_id, priority, status, due_date, progress, description, source, creator_id, flow_instance_id, is_deleted, created_at, updated_at, finished_at)
 			VALUES (?, ?, ?, 'todo', ?, 0, ?, 'flow', ?, ?, 0, ?, ?, '')`),
-			inst.Title, nullableID(inst.AssigneeID), inst.Priority, inst.DueDate,
+			inst.Title, nullableID(assigneeID), inst.Priority, inst.DueDate,
 			inst.Remark, inst.ApplicantID, id, now, now,
 		); err != nil {
 			return nil, err
@@ -903,10 +954,11 @@ func (s *SQLStore) ListFlowInstances(ctx context.Context, userID int64, scope st
 		query = flowSelectSQL + " WHERE fi.applicant_id = ? ORDER BY fi.id DESC"
 		args = []any{userID}
 	case "handled":
-		query = flowSelectSQL + ` WHERE fi.id IN (SELECT DISTINCT instance_id FROM flow_logs WHERE operator_id = ? AND action IN ('approve','reject','cancel')) ORDER BY fi.id DESC`
+		query = flowSelectSQL + ` WHERE fi.id IN (SELECT DISTINCT instance_id FROM flow_logs WHERE operator_id = ? AND action IN ('approve','step_approved','reject','cancel')) ORDER BY fi.id DESC`
 		args = []any{userID}
 	case "cc":
-		return []FlowInstance{}, nil
+		query = flowSelectSQL + " JOIN flow_cc fc ON fc.instance_id = fi.id WHERE fc.user_id = ? ORDER BY fi.id DESC"
+		args = []any{userID}
 	default: // todo
 		query = flowSelectSQL + " WHERE fi.assignee_id = ? AND fi.status = 'pending' ORDER BY fi.id DESC"
 		args = []any{userID}
@@ -944,29 +996,84 @@ func (s *SQLStore) GetFlowDetail(ctx context.Context, id int64) (*FlowDetail, er
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	logs := make([]FlowLog, 0)
 	for rows.Next() {
 		var l FlowLog
 		if err := rows.Scan(&l.ID, &l.InstanceID, &l.Action, &l.OperatorID, &l.OperatorName, &l.Comment, &l.CreatedAt); err != nil {
+			_ = rows.Close()
 			return nil, err
 		}
 		logs = append(logs, l)
 	}
-	return &FlowDetail{FlowInstance: *fi, Logs: logs}, rows.Err()
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
+	_ = rows.Close()
+
+	stepRows, err := s.readDB.QueryContext(ctx, s.dialect.Rebind(`
+		SELECT fs.id, fs.instance_id, fs.step_order, fs.approver_id, COALESCE(u.name, ''), COALESCE(u.initials, ''),
+		       fs.status, fs.comment, fs.acted_at, fs.created_at
+		FROM flow_steps fs
+		LEFT JOIN users u ON u.id = fs.approver_id
+		WHERE fs.instance_id = ?
+		ORDER BY fs.step_order ASC, fs.id ASC`), id)
+	if err != nil {
+		return nil, err
+	}
+	steps := make([]FlowStep, 0)
+	for stepRows.Next() {
+		var st FlowStep
+		if err := stepRows.Scan(
+			&st.ID, &st.InstanceID, &st.StepOrder, &st.ApproverID, &st.ApproverName, &st.Initials,
+			&st.Status, &st.Comment, &st.ActedAt, &st.CreatedAt,
+		); err != nil {
+			_ = stepRows.Close()
+			return nil, err
+		}
+		steps = append(steps, st)
+	}
+	if err := stepRows.Err(); err != nil {
+		_ = stepRows.Close()
+		return nil, err
+	}
+	_ = stepRows.Close()
+
+	ccRows, err := s.readDB.QueryContext(ctx, s.dialect.Rebind(`
+		SELECT u.id, u.username, u.name, u.role, u.team_role, u.initials
+		FROM flow_cc fc
+		JOIN users u ON u.id = fc.user_id
+		WHERE fc.instance_id = ?
+		ORDER BY fc.id ASC`), id)
+	if err != nil {
+		return nil, err
+	}
+	ccUsers := make([]AssigneeSummary, 0)
+	for ccRows.Next() {
+		var u AssigneeSummary
+		if err := ccRows.Scan(&u.ID, &u.Username, &u.Name, &u.Role, &u.TeamRole, &u.Initials); err != nil {
+			_ = ccRows.Close()
+			return nil, err
+		}
+		ccUsers = append(ccUsers, u)
+	}
+	if err := ccRows.Err(); err != nil {
+		_ = ccRows.Close()
+		return nil, err
+	}
+	_ = ccRows.Close()
+
+	return &FlowDetail{
+		FlowInstance: *fi,
+		Logs:         logs,
+		Steps:        steps,
+		CCUsers:      ccUsers,
+	}, nil
 }
 
-// TransitionFlow atomically transitions a pending flow instance to approved/rejected/cancelled.
+// TransitionFlow atomically transitions a pending flow instance or advances multi-step approval.
 func (s *SQLStore) TransitionFlow(ctx context.Context, id, operatorID int64, action, comment string) (*FlowDetail, error) {
-	targetStatus := ""
-	switch action {
-	case "approve":
-		targetStatus = "approved"
-	case "reject":
-		targetStatus = "rejected"
-	case "cancel":
-		targetStatus = "cancelled"
-	default:
+	if action != "approve" && action != "reject" && action != "cancel" {
 		return nil, ErrInvalidState
 	}
 
@@ -977,38 +1084,161 @@ func (s *SQLStore) TransitionFlow(ctx context.Context, id, operatorID int64, act
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	res, err := tx.ExecContext(ctx, s.dialect.Rebind(`
-		UPDATE flow_instances
-		SET status = ?, remark = ?, updated_at = ?, finished_at = ?
-		WHERE id = ? AND status = 'pending'`),
-		targetStatus, comment, now, now, id,
-	)
+	var status string
+	var currentStep, totalSteps int
+	var assigneeID sql.NullInt64
+	err = tx.QueryRowContext(ctx, s.dialect.Rebind(
+		"SELECT status, current_step, total_steps, assignee_id FROM flow_instances WHERE id = ?"), id,
+	).Scan(&status, &currentStep, &totalSteps, &assigneeID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
 	if err != nil {
 		return nil, err
 	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
+	if status != "pending" {
 		return nil, ErrInvalidState
 	}
-	if _, err := tx.ExecContext(ctx, s.dialect.Rebind(
-		"INSERT INTO flow_logs (instance_id, action, operator_id, comment, created_at) VALUES (?, ?, ?, ?, ?)"),
-		id, action, operatorID, comment, now,
-	); err != nil {
-		return nil, err
-	}
-	// Sync linked task status
+
 	switch action {
 	case "approve":
-		_, _ = tx.ExecContext(ctx, s.dialect.Rebind(
-			"UPDATE tasks SET status = 'done', progress = 100, updated_at = ?, finished_at = ? WHERE flow_instance_id = ? AND is_deleted = 0"),
-			now, now, id,
+		if assigneeID.Valid && assigneeID.Int64 != operatorID {
+			return nil, ErrInvalidState
+		}
+		if _, err := tx.ExecContext(ctx, s.dialect.Rebind(`
+			UPDATE flow_steps
+			SET status = 'approved', comment = ?, acted_at = ?
+			WHERE instance_id = ? AND step_order = ? AND status = 'pending'`),
+			comment, now, id, currentStep,
+		); err != nil {
+			return nil, err
+		}
+		if currentStep < totalSteps {
+			nextStep := currentStep + 1
+			var nextApproverID int64
+			if err := tx.QueryRowContext(ctx, s.dialect.Rebind(
+				"SELECT approver_id FROM flow_steps WHERE instance_id = ? AND step_order = ?"),
+				id, nextStep,
+			).Scan(&nextApproverID); err != nil {
+				return nil, err
+			}
+			res, err := tx.ExecContext(ctx, s.dialect.Rebind(`
+				UPDATE flow_instances
+				SET current_step = ?, assignee_id = ?, remark = ?, updated_at = ?
+				WHERE id = ? AND status = 'pending' AND current_step = ?`),
+				nextStep, nextApproverID, comment, now, id, currentStep,
+			)
+			if err != nil {
+				return nil, err
+			}
+			if n, _ := res.RowsAffected(); n == 0 {
+				return nil, ErrInvalidState
+			}
+			if _, err := tx.ExecContext(ctx, s.dialect.Rebind(
+				"INSERT INTO flow_logs (instance_id, action, operator_id, comment, created_at) VALUES (?, 'step_approved', ?, ?, ?)"),
+				id, operatorID, comment, now,
+			); err != nil {
+				return nil, err
+			}
+		} else {
+			res, err := tx.ExecContext(ctx, s.dialect.Rebind(`
+				UPDATE flow_instances
+				SET status = 'approved', remark = ?, updated_at = ?, finished_at = ?
+				WHERE id = ? AND status = 'pending' AND current_step = ?`),
+				comment, now, now, id, currentStep,
+			)
+			if err != nil {
+				return nil, err
+			}
+			if n, _ := res.RowsAffected(); n == 0 {
+				return nil, ErrInvalidState
+			}
+			if _, err := tx.ExecContext(ctx, s.dialect.Rebind(
+				"INSERT INTO flow_logs (instance_id, action, operator_id, comment, created_at) VALUES (?, 'approve', ?, ?, ?)"),
+				id, operatorID, comment, now,
+			); err != nil {
+				return nil, err
+			}
+			_, _ = tx.ExecContext(ctx, s.dialect.Rebind(
+				"UPDATE tasks SET status = 'done', progress = 100, updated_at = ?, finished_at = ? WHERE flow_instance_id = ? AND is_deleted = 0"),
+				now, now, id,
+			)
+		}
+	case "reject":
+		if assigneeID.Valid && assigneeID.Int64 != operatorID {
+			return nil, ErrInvalidState
+		}
+		if _, err := tx.ExecContext(ctx, s.dialect.Rebind(`
+			UPDATE flow_steps
+			SET status = 'rejected', comment = ?, acted_at = ?
+			WHERE instance_id = ? AND step_order = ? AND status = 'pending'`),
+			comment, now, id, currentStep,
+		); err != nil {
+			return nil, err
+		}
+		if _, err := tx.ExecContext(ctx, s.dialect.Rebind(`
+			UPDATE flow_steps
+			SET status = 'skipped', acted_at = ?
+			WHERE instance_id = ? AND status = 'pending'`),
+			now, id,
+		); err != nil {
+			return nil, err
+		}
+		res, err := tx.ExecContext(ctx, s.dialect.Rebind(`
+			UPDATE flow_instances
+			SET status = 'rejected', remark = ?, updated_at = ?, finished_at = ?
+			WHERE id = ? AND status = 'pending'`),
+			comment, now, now, id,
 		)
-	case "reject", "cancel":
+		if err != nil {
+			return nil, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return nil, ErrInvalidState
+		}
+		if _, err := tx.ExecContext(ctx, s.dialect.Rebind(
+			"INSERT INTO flow_logs (instance_id, action, operator_id, comment, created_at) VALUES (?, 'reject', ?, ?, ?)"),
+			id, operatorID, comment, now,
+		); err != nil {
+			return nil, err
+		}
+		_, _ = tx.ExecContext(ctx, s.dialect.Rebind(
+			"UPDATE tasks SET is_deleted = 1, updated_at = ? WHERE flow_instance_id = ? AND is_deleted = 0"),
+			now, id,
+		)
+	case "cancel":
+		if _, err := tx.ExecContext(ctx, s.dialect.Rebind(`
+			UPDATE flow_steps
+			SET status = 'skipped', acted_at = ?
+			WHERE instance_id = ? AND status = 'pending'`),
+			now, id,
+		); err != nil {
+			return nil, err
+		}
+		res, err := tx.ExecContext(ctx, s.dialect.Rebind(`
+			UPDATE flow_instances
+			SET status = 'cancelled', remark = ?, updated_at = ?, finished_at = ?
+			WHERE id = ? AND status = 'pending'`),
+			comment, now, now, id,
+		)
+		if err != nil {
+			return nil, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return nil, ErrInvalidState
+		}
+		if _, err := tx.ExecContext(ctx, s.dialect.Rebind(
+			"INSERT INTO flow_logs (instance_id, action, operator_id, comment, created_at) VALUES (?, 'cancel', ?, ?, ?)"),
+			id, operatorID, comment, now,
+		); err != nil {
+			return nil, err
+		}
 		_, _ = tx.ExecContext(ctx, s.dialect.Rebind(
 			"UPDATE tasks SET is_deleted = 1, updated_at = ? WHERE flow_instance_id = ? AND is_deleted = 0"),
 			now, id,
 		)
 	}
+
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
@@ -1290,6 +1520,220 @@ func (s *SQLStore) ListAuditLogs(ctx context.Context, limit int) ([]AuditLog, er
 		}
 		l.ActorID = toNullInt64Ptr(actorID)
 		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+// --- Automation Rules & Runs ---
+
+const automationRuleSelectCols = `id, name, description, project_id, trigger_event, conditions_json, actions_json, is_active, run_count, last_run_at, last_status, created_by, created_at, updated_at`
+
+func scanAutomationRule(scanner interface{ Scan(...any) error }) (*AutomationRule, error) {
+	var r AutomationRule
+	var condJSON, actJSON string
+	var isActive int
+	var createdBy sql.NullInt64
+	if err := scanner.Scan(
+		&r.ID, &r.Name, &r.Description, &r.ProjectID, &r.TriggerEvent,
+		&condJSON, &actJSON, &isActive, &r.RunCount, &r.LastRunAt, &r.LastStatus,
+		&createdBy, &r.CreatedAt, &r.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	r.IsActive = isActive != 0
+	r.CreatedBy = toNullInt64Ptr(createdBy)
+	r.Conditions = make([]AutomationCondition, 0)
+	if strings.TrimSpace(condJSON) != "" {
+		_ = json.Unmarshal([]byte(condJSON), &r.Conditions)
+		if r.Conditions == nil {
+			r.Conditions = make([]AutomationCondition, 0)
+		}
+	}
+	r.Actions = make([]AutomationAction, 0)
+	if strings.TrimSpace(actJSON) != "" {
+		_ = json.Unmarshal([]byte(actJSON), &r.Actions)
+		if r.Actions == nil {
+			r.Actions = make([]AutomationAction, 0)
+		}
+	}
+	return &r, nil
+}
+
+func encodeAutomationConditions(items []AutomationCondition) string {
+	if len(items) == 0 {
+		return "[]"
+	}
+	b, err := json.Marshal(items)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
+}
+
+func encodeAutomationActions(items []AutomationAction) string {
+	if len(items) == 0 {
+		return "[]"
+	}
+	b, err := json.Marshal(items)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
+}
+
+func (s *SQLStore) ListAutomationRules(ctx context.Context) ([]AutomationRule, error) {
+	rows, err := s.readDB.QueryContext(ctx, "SELECT "+automationRuleSelectCols+" FROM automation_rules ORDER BY id DESC")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]AutomationRule, 0)
+	for rows.Next() {
+		r, err := scanAutomationRule(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *r)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLStore) ListActiveAutomationRulesByEvent(ctx context.Context, triggerEvent string) ([]AutomationRule, error) {
+	rows, err := s.readDB.QueryContext(ctx, s.dialect.Rebind(
+		"SELECT "+automationRuleSelectCols+" FROM automation_rules WHERE is_active = 1 AND (trigger_event = ? OR trigger_event = '*') ORDER BY id ASC"),
+		triggerEvent,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]AutomationRule, 0)
+	for rows.Next() {
+		r, err := scanAutomationRule(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *r)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLStore) GetAutomationRule(ctx context.Context, id int64) (*AutomationRule, error) {
+	row := s.readDB.QueryRowContext(ctx, s.dialect.Rebind(
+		"SELECT "+automationRuleSelectCols+" FROM automation_rules WHERE id = ?"), id)
+	r, err := scanAutomationRule(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return r, err
+}
+
+func (s *SQLStore) CreateAutomationRule(ctx context.Context, r *AutomationRule) (*AutomationRule, error) {
+	now := time.Now().UTC().Format(time.RFC3339)
+	id, err := s.insertAndID(ctx, s.writeDB, `
+		INSERT INTO automation_rules (name, description, project_id, trigger_event, conditions_json, actions_json, is_active, run_count, last_run_at, last_status, created_by, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, 0, '', '', ?, ?, ?)`,
+		r.Name, r.Description, r.ProjectID, r.TriggerEvent,
+		encodeAutomationConditions(r.Conditions), encodeAutomationActions(r.Actions),
+		boolToInt(r.IsActive), nullableID(r.CreatedBy), now, now,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return s.GetAutomationRule(ctx, id)
+}
+
+func (s *SQLStore) UpdateAutomationRule(ctx context.Context, r *AutomationRule) (*AutomationRule, error) {
+	now := time.Now().UTC().Format(time.RFC3339)
+	res, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind(`
+		UPDATE automation_rules
+		SET name = ?, description = ?, project_id = ?, trigger_event = ?, conditions_json = ?, actions_json = ?, is_active = ?, updated_at = ?
+		WHERE id = ?`),
+		r.Name, r.Description, r.ProjectID, r.TriggerEvent,
+		encodeAutomationConditions(r.Conditions), encodeAutomationActions(r.Actions),
+		boolToInt(r.IsActive), now, r.ID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return nil, ErrNotFound
+	}
+	return s.GetAutomationRule(ctx, r.ID)
+}
+
+func (s *SQLStore) DeleteAutomationRule(ctx context.Context, id int64) error {
+	res, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind("DELETE FROM automation_rules WHERE id = ?"), id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *SQLStore) RecordAutomationRun(ctx context.Context, run AutomationRun) error {
+	createdAt := run.CreatedAt
+	if createdAt == "" {
+		createdAt = time.Now().UTC().Format(time.RFC3339)
+	}
+	status := run.Status
+	if status == "" {
+		status = "success"
+	}
+	tx, err := s.writeDB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, s.dialect.Rebind(`
+		INSERT INTO automation_runs (rule_id, rule_name, event_type, target_id, status, summary, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`),
+		run.RuleID, run.RuleName, run.EventType, run.TargetID, status, run.Summary, createdAt,
+	); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, s.dialect.Rebind(`
+		UPDATE automation_rules
+		SET run_count = run_count + 1, last_run_at = ?, last_status = ?
+		WHERE id = ?`),
+		createdAt, status, run.RuleID,
+	); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *SQLStore) ListAutomationRuns(ctx context.Context, ruleID int64, limit int) ([]AutomationRun, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	var rows *sql.Rows
+	var err error
+	if ruleID > 0 {
+		rows, err = s.readDB.QueryContext(ctx, s.dialect.Rebind(`
+			SELECT id, rule_id, rule_name, event_type, target_id, status, summary, created_at
+			FROM automation_runs WHERE rule_id = ? ORDER BY id DESC LIMIT ?`), ruleID, limit)
+	} else {
+		rows, err = s.readDB.QueryContext(ctx, s.dialect.Rebind(`
+			SELECT id, rule_id, rule_name, event_type, target_id, status, summary, created_at
+			FROM automation_runs ORDER BY id DESC LIMIT ?`), limit)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]AutomationRun, 0)
+	for rows.Next() {
+		var r AutomationRun
+		if err := rows.Scan(&r.ID, &r.RuleID, &r.RuleName, &r.EventType, &r.TargetID, &r.Status, &r.Summary, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
 	}
 	return out, rows.Err()
 }

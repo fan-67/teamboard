@@ -565,7 +565,7 @@ import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   LayoutDashboard, KanbanSquare, GitPullRequestArrow, Users, ShieldCheck,
-  UserCircle, Search, LogOut, Menu, Sun, Moon, Lock, Webhook, Bell,
+  UserCircle, Search, LogOut, Menu, Sun, Moon, Lock, Webhook, Zap, Bell,
   CheckCheck, ChevronsUpDown, Check, Plus, Pencil, Trash2, Archive,
   WifiOff, RefreshCw,
 } from 'lucide-vue-next'
@@ -628,6 +628,7 @@ const adminNav = [
   { to: '/team', label: '成员与权限', icon: Users },
   { to: '/audit', label: '审计日志', icon: ShieldCheck },
   { to: '/webhooks', label: 'Webhook 集成', icon: Webhook },
+  { to: '/automations', label: '自动化规则', icon: Zap },
 ]
 
 function isActive(path) {

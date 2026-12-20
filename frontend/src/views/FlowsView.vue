@@ -35,7 +35,14 @@
         >
           <div class="flex items-center justify-between gap-2 text-xs">
             <span class="font-mono" style="color: var(--tb-text-muted);">FL-{{ item.id }} · {{ item.template_name }}</span>
-            <span class="px-2 py-0.5 rounded-full font-medium" :style="statusStyle(item.status)">{{ statusLabel(item.status) }}</span>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span
+                v-if="item.total_steps > 1"
+                class="text-[11px] font-mono px-2 py-0.5 rounded-full font-medium"
+                style="background: var(--tb-accent-soft); color: var(--tb-accent-text);"
+              >第 {{ item.current_step }}/{{ item.total_steps }} 级</span>
+              <span class="px-2 py-0.5 rounded-full font-medium" :style="statusStyle(item.status)">{{ statusLabel(item.status) }}</span>
+            </div>
           </div>
           <div class="text-[14px] font-semibold">{{ item.title }}</div>
           <div class="flex items-center justify-between text-xs" style="color: var(--tb-text-muted);">
@@ -71,7 +78,14 @@
                 <td class="px-5 py-3.5">{{ item.applicant_name || '-' }}</td>
                 <td class="px-5 py-3.5">{{ item.assignee_name || '-' }}</td>
                 <td class="px-5 py-3.5">
-                  <span class="text-xs px-2.5 py-0.5 rounded-full font-medium" :style="statusStyle(item.status)">{{ statusLabel(item.status) }}</span>
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="text-xs px-2.5 py-0.5 rounded-full font-medium" :style="statusStyle(item.status)">{{ statusLabel(item.status) }}</span>
+                    <span
+                      v-if="item.total_steps > 1"
+                      class="text-[11px] font-mono px-2 py-0.5 rounded-full font-medium"
+                      style="background: var(--tb-accent-soft); color: var(--tb-accent-text);"
+                    >第 {{ item.current_step }}/{{ item.total_steps }} 级</span>
+                  </div>
                 </td>
                 <td class="px-5 py-3.5 font-mono tabular-nums text-xs">{{ item.progress ?? 0 }}%</td>
               </tr>
@@ -104,7 +118,7 @@
       <form v-else class="space-y-3.5" @submit.prevent="submitFlow">
         <button type="button" class="text-xs underline cursor-pointer" style="color: var(--tb-text-muted);" @click="selectedTpl = null">← 返回重选模板</button>
 
-        <div v-for="field in tplFields" :key="field.name" class="space-y-1">
+        <div v-for="field in visibleTplFields" :key="field.name" class="space-y-1">
           <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">
             {{ field.label }} <span v-if="field.required" style="color: var(--tb-danger);">*</span>
           </label>
@@ -146,6 +160,122 @@
           />
         </div>
 
+        <!-- Multi-level Approval Chain Builder -->
+        <div class="p-3.5 rounded-xl border space-y-2.5" style="background: var(--tb-subtle); border-color: var(--tb-border);">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5">
+              <span class="text-xs font-semibold" style="color: var(--tb-text-secondary);">多级审批链（串行节点）</span>
+              <span class="text-[11px]" style="color: var(--tb-danger);">*</span>
+            </div>
+            <span class="text-[11px] font-mono" style="color: var(--tb-text-muted);">{{ approvers.length }}/5 级</span>
+          </div>
+
+          <div class="space-y-2">
+            <div
+              v-for="(aid, idx) in approvers"
+              :key="idx"
+              class="flex items-center gap-1.5"
+            >
+              <span
+                class="text-[11px] font-mono px-2 py-1 rounded-md shrink-0 font-medium"
+                style="background: var(--tb-accent-soft); color: var(--tb-accent-text);"
+              >第 {{ idx + 1 }} 级</span>
+              <select
+                v-model="approvers[idx]"
+                class="tb-input !py-1.5 text-xs flex-1 min-w-0"
+                required
+              >
+                <option value="">请选择审批人</option>
+                <option v-for="m in members" :key="m.id" :value="String(m.id)">{{ m.name }}（{{ m.role }}）</option>
+              </select>
+              <button
+                type="button"
+                class="p-1.5 rounded-md border cursor-pointer transition-colors disabled:opacity-35 disabled:cursor-not-allowed hover:bg-[var(--tb-surface)]"
+                style="border-color: var(--tb-border); color: var(--tb-text-secondary);"
+                title="上移"
+                :disabled="idx === 0"
+                @click="moveApprover(idx, -1)"
+              >
+                <ArrowUp class="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                class="p-1.5 rounded-md border cursor-pointer transition-colors disabled:opacity-35 disabled:cursor-not-allowed hover:bg-[var(--tb-surface)]"
+                style="border-color: var(--tb-border); color: var(--tb-text-secondary);"
+                title="下移"
+                :disabled="idx === approvers.length - 1"
+                @click="moveApprover(idx, 1)"
+              >
+                <ArrowDown class="w-3.5 h-3.5" />
+              </button>
+              <button
+                v-if="approvers.length > 1"
+                type="button"
+                class="p-1.5 rounded-md cursor-pointer hover:bg-[var(--tb-danger-soft)]"
+                style="color: var(--tb-danger);"
+                title="移除此节点"
+                @click="removeApprover(idx)"
+              >
+                <Trash2 class="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <button
+            v-if="approvers.length < 5"
+            type="button"
+            class="w-full py-1.5 px-3 rounded-lg border border-dashed text-xs font-medium cursor-pointer transition-colors hover:border-[var(--tb-accent)]"
+            style="border-color: var(--tb-border-strong); color: var(--tb-accent-text); background: var(--tb-surface);"
+            @click="addApprover"
+          >
+            + 添加下一级审批人
+          </button>
+        </div>
+
+        <!-- CC Recipients Picker -->
+        <div class="p-3.5 rounded-xl border space-y-2.5" style="background: var(--tb-subtle); border-color: var(--tb-border);">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold" style="color: var(--tb-text-secondary);">抄送人（CC，可选）</span>
+            <span v-if="ccUserIds.length > 0" class="text-[11px] font-mono" style="color: var(--tb-text-muted);">
+              已选 {{ ccUserIds.length }} 人
+            </span>
+          </div>
+
+          <div v-if="selectedCCMembers.length > 0" class="flex flex-wrap gap-1.5">
+            <span
+              v-for="m in selectedCCMembers"
+              :key="m.id"
+              class="inline-flex items-center gap-1.5 pl-1.5 pr-2 py-1 rounded-full border text-xs"
+              style="background: var(--tb-surface); border-color: var(--tb-border-strong);"
+            >
+              <span
+                class="w-4 h-4 rounded-full text-[9px] font-semibold text-white flex items-center justify-center shrink-0"
+                style="background: var(--tb-accent);"
+              >{{ (m.initials || m.name || '?').slice(0, 2) }}</span>
+              <span>{{ m.name }}</span>
+              <button
+                type="button"
+                class="cursor-pointer opacity-60 hover:opacity-100"
+                title="移除抄送人"
+                @click="removeCC(m.id)"
+              >
+                <X class="w-3 h-3" />
+              </button>
+            </span>
+          </div>
+
+          <select
+            class="tb-input !py-1.5 text-xs"
+            :value="''"
+            @change="onAddCC($event)"
+          >
+            <option value="">+ 添加抄送成员…</option>
+            <option v-for="m in availableCCMembers" :key="m.id" :value="String(m.id)">
+              {{ m.name }}（{{ m.role }}）
+            </option>
+          </select>
+        </div>
+
         <p v-if="launchErr" class="text-xs px-2.5 py-1.5 rounded-md" style="background: var(--tb-danger-soft); color: var(--tb-danger);">{{ launchErr }}</p>
       </form>
 
@@ -166,10 +296,85 @@
     >
       <div v-if="detail" class="space-y-5 text-xs">
         <div class="grid grid-cols-2 gap-3 p-3 rounded-xl border" style="background: var(--tb-subtle); border-color: var(--tb-border);">
-          <div><div style="color: var(--tb-text-muted);">状态</div><span class="inline-block mt-1 px-2 py-0.5 rounded-full font-medium" :style="statusStyle(detail.status)">{{ statusLabel(detail.status) }}</span></div>
+          <div>
+            <div style="color: var(--tb-text-muted);">状态</div>
+            <div class="flex flex-wrap items-center gap-1.5 mt-1">
+              <span class="inline-block px-2 py-0.5 rounded-full font-medium" :style="statusStyle(detail.status)">{{ statusLabel(detail.status) }}</span>
+              <span
+                v-if="detail.total_steps > 1"
+                class="inline-block font-mono px-2 py-0.5 rounded-full font-medium"
+                style="background: var(--tb-accent-soft); color: var(--tb-accent-text);"
+              >第 {{ detail.current_step }}/{{ detail.total_steps }} 级</span>
+            </div>
+          </div>
           <div><div style="color: var(--tb-text-muted);">进度</div><div class="font-mono font-semibold mt-1">{{ detail.progress ?? 0 }}%</div></div>
           <div><div style="color: var(--tb-text-muted);">发起人</div><div class="font-medium mt-1">{{ detail.applicant_name || '-' }}</div></div>
-          <div><div style="color: var(--tb-text-muted);">审批人</div><div class="font-medium mt-1">{{ detail.assignee_name || '-' }}</div></div>
+          <div><div style="color: var(--tb-text-muted);">{{ detail.total_steps > 1 ? '当前审批人' : '审批人' }}</div><div class="font-medium mt-1">{{ detail.assignee_name || '-' }}</div></div>
+        </div>
+
+        <!-- Approval Stepper -->
+        <div v-if="detail.steps?.length" class="space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-medium" style="color: var(--tb-text-secondary);">审批节点进度</span>
+            <span v-if="detail.total_steps > 1" class="font-mono text-[11px]" style="color: var(--tb-text-muted);">
+              第 {{ detail.current_step }}/{{ detail.total_steps }} 级
+            </span>
+          </div>
+          <div class="space-y-2">
+            <div
+              v-for="step in detail.steps"
+              :key="step.id || step.step_order"
+              class="p-2.5 rounded-xl border flex items-start justify-between gap-2.5"
+              :style="isCurrentStep(step)
+                ? 'background: color-mix(in srgb, var(--tb-accent-soft) 40%, var(--tb-surface)); border-color: var(--tb-accent);'
+                : 'background: var(--tb-surface); border-color: var(--tb-border);'"
+            >
+              <div class="flex items-start gap-2.5 min-w-0">
+                <span
+                  class="w-5 h-5 rounded-full text-[11px] font-mono font-semibold flex items-center justify-center shrink-0 mt-0.5"
+                  :style="stepBadgeStyle(step.status)"
+                >{{ step.step_order }}</span>
+                <div class="min-w-0 space-y-1">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span
+                      class="w-5 h-5 rounded-full text-[10px] font-semibold text-white flex items-center justify-center shrink-0"
+                      style="background: var(--tb-accent);"
+                    >{{ (step.initials || step.approver_name || '?').slice(0, 2) }}</span>
+                    <span class="font-medium">{{ step.approver_name || `成员 #${step.approver_id}` }}</span>
+                  </div>
+                  <div v-if="step.comment" class="text-[11px]" style="color: var(--tb-text-secondary);">
+                    意见：{{ step.comment }}
+                  </div>
+                  <div v-if="step.acted_at" class="font-mono text-[10px]" style="color: var(--tb-text-muted);">
+                    {{ fmtTime(step.acted_at) }}
+                  </div>
+                </div>
+              </div>
+              <span
+                class="px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0"
+                :style="stepStatusStyle(step.status)"
+              >{{ stepStatusLabel(step.status) }}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- CC Recipients -->
+        <div v-if="detail.cc_users?.length" class="space-y-2">
+          <div class="font-medium" style="color: var(--tb-text-secondary);">抄送人</div>
+          <div class="flex flex-wrap gap-1.5">
+            <span
+              v-for="cc in detail.cc_users"
+              :key="cc.id"
+              class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs"
+              style="background: var(--tb-subtle); border-color: var(--tb-border);"
+            >
+              <span
+                class="w-4 h-4 rounded-full text-[9px] font-semibold text-white flex items-center justify-center shrink-0"
+                style="background: var(--tb-accent);"
+              >{{ (cc.initials || cc.name || '?').slice(0, 2) }}</span>
+              <span>{{ cc.name }}</span>
+            </span>
+          </div>
         </div>
 
         <div v-if="detailEntries.length" class="space-y-2">
@@ -230,7 +435,7 @@
 <script setup>
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Plus } from 'lucide-vue-next'
+import { Plus, ArrowUp, ArrowDown, Trash2, X } from 'lucide-vue-next'
 import SlideDrawer from '../components/SlideDrawer.vue'
 import { apiFetch } from '../api/http'
 import { useAuth } from '../stores/auth'
@@ -246,7 +451,7 @@ const tabs = [
   { key: 'todo', label: '待我处理' },
   { key: 'mine', label: '我发起的' },
   { key: 'handled', label: '我已处理' },
-  { key: 'cc', label: '抄送我的' },
+  { key: 'cc', label: '抄送给我' },
 ]
 
 const activeTab = ref('todo')
@@ -259,6 +464,8 @@ const loading = ref(false)
 const launchOpen = ref(false)
 const selectedTpl = ref(null)
 const formData = reactive({})
+const approvers = ref([''])
+const ccUserIds = ref([])
 const launchErr = ref('')
 const submitting = ref(false)
 
@@ -279,13 +486,36 @@ const tplFields = computed(() => {
   ]
 })
 
+const visibleTplFields = computed(() =>
+  tplFields.value.filter(f => !(f.name === 'assignee' && f.options_source === 'users')),
+)
+
+const selectedCCMembers = computed(() =>
+  ccUserIds.value.map(id => members.value.find(m => m.id === id)).filter(Boolean),
+)
+const availableCCMembers = computed(() =>
+  members.value.filter(m => !ccUserIds.value.includes(m.id)),
+)
+
+watch(() => approvers.value[0], (first) => {
+  formData.assignee = first || ''
+})
+
 const canDecide = computed(() => detail.value && detail.value.status === 'pending' && detail.value.assignee_id === user.value?.id)
 const canCancel = computed(() => detail.value && detail.value.status === 'pending' && detail.value.applicant_id === user.value?.id)
 const canProgress = computed(() => detail.value && (detail.value.status === 'pending' || detail.value.status === 'approved') && detail.value.assignee_id === user.value?.id)
 
 const detailEntries = computed(() => {
   const fd = detail.value?.form_data || {}
-  return Object.entries(fd).filter(([, v]) => v !== '' && v !== null && v !== undefined)
+  return Object.entries(fd)
+    .filter(([, v]) => v !== '' && v !== null && v !== undefined)
+    .map(([k, v]) => {
+      if (k === 'assignee') {
+        const m = members.value.find(u => String(u.id) === String(v))
+        if (m) return ['审批人', m.name]
+      }
+      return [k, v]
+    })
 })
 
 function statusLabel(s) {
@@ -297,8 +527,33 @@ function statusStyle(s) {
   if (s === 'cancelled') return 'background: var(--tb-subtle); color: var(--tb-text-muted);'
   return 'background: var(--tb-warning-soft); color: var(--tb-warning);'
 }
+function isCurrentStep(step) {
+  return detail.value?.status === 'pending' && step.status === 'pending' && step.step_order === detail.value.current_step
+}
+function stepStatusLabel(s) {
+  return { approved: '已通过', pending: '待审批', rejected: '已驳回', skipped: '已跳过' }[s] || s
+}
+function stepStatusStyle(s) {
+  if (s === 'approved') return 'background: var(--tb-success-soft); color: var(--tb-success);'
+  if (s === 'rejected') return 'background: var(--tb-danger-soft); color: var(--tb-danger);'
+  if (s === 'skipped') return 'background: var(--tb-subtle); color: var(--tb-text-muted);'
+  return 'background: var(--tb-accent-soft); color: var(--tb-accent-text);'
+}
+function stepBadgeStyle(s) {
+  if (s === 'approved') return 'background: var(--tb-success); color: #fff;'
+  if (s === 'rejected') return 'background: var(--tb-danger); color: #fff;'
+  if (s === 'skipped') return 'background: var(--tb-border-strong); color: var(--tb-text-muted);'
+  return 'background: var(--tb-accent); color: #fff;'
+}
 function actionLabel(a) {
-  return { submit: '发起了申请', approve: '通过了申请', reject: '驳回了申请', cancel: '撤销了申请', update_progress: '更新了进度' }[a] || a
+  return {
+    submit: '发起了申请',
+    approve: '通过了申请',
+    step_approved: '通过了当前审批节点',
+    reject: '驳回了申请',
+    cancel: '撤销了申请',
+    update_progress: '更新了进度',
+  }[a] || a
 }
 function fmtTime(iso) { return iso ? iso.replace('T', ' ').replace('Z', '') : '-' }
 
@@ -326,6 +581,40 @@ function selectTemplate(tpl) {
   for (const f of tplFields.value) {
     formData[f.name] = f.default ?? ''
   }
+  approvers.value = [formData.assignee ? String(formData.assignee) : '']
+  ccUserIds.value = []
+}
+
+function addApprover() {
+  if (approvers.value.length < 5) {
+    approvers.value.push('')
+  }
+}
+
+function removeApprover(idx) {
+  if (approvers.value.length <= 1) return
+  approvers.value.splice(idx, 1)
+}
+
+function moveApprover(idx, delta) {
+  const next = idx + delta
+  if (next < 0 || next >= approvers.value.length) return
+  const arr = [...approvers.value]
+  ;[arr[idx], arr[next]] = [arr[next], arr[idx]]
+  approvers.value = arr
+}
+
+function onAddCC(event) {
+  const raw = event.target.value
+  const uid = Number(raw)
+  if (uid > 0 && !ccUserIds.value.includes(uid)) {
+    ccUserIds.value.push(uid)
+  }
+  event.target.value = ''
+}
+
+function removeCC(uid) {
+  ccUserIds.value = ccUserIds.value.filter(id => id !== uid)
 }
 
 function openLaunch(tpl) {
@@ -337,11 +626,29 @@ function openLaunch(tpl) {
 async function submitFlow() {
   if (!selectedTpl.value) return
   launchErr.value = ''
+  for (const f of visibleTplFields.value) {
+    if (f.required && !String(formData[f.name] ?? '').trim()) {
+      launchErr.value = `请填写「${f.label}」`
+      return
+    }
+  }
+  const approverIds = approvers.value.map(v => Number(v)).filter(n => n > 0)
+  if (approverIds.length !== approvers.value.length || approverIds.length === 0) {
+    launchErr.value = '请为每一级审批节点选择审批人'
+    return
+  }
+  formData.assignee = String(approverIds[0])
+
   submitting.value = true
   try {
     const created = await apiFetch('/flows/instances', {
       method: 'POST',
-      body: { template_id: selectedTpl.value.id, form_data: { ...formData } },
+      body: {
+        template_id: selectedTpl.value.id,
+        form_data: { ...formData },
+        approver_ids: approverIds,
+        cc_user_ids: [...ccUserIds.value],
+      },
     })
     launchOpen.value = false
     showToast('流程已发起', 'success')
@@ -411,8 +718,8 @@ async function handleQueryTriggers() {
     const tpl = templates.value.find(t => t.id === id)
     if (tpl) openLaunch(tpl)
     router.replace({ path: '/flows', query: {} })
-  } else if (route.query.instance) {
-    await openDetail(Number(route.query.instance))
+  } else if (route.query.instance || route.query.id) {
+    await openDetail(Number(route.query.instance || route.query.id))
     router.replace({ path: '/flows', query: {} })
   }
 }
@@ -434,7 +741,7 @@ onMounted(async () => {
   await handleQueryTriggers()
   stopListen = onEvent(async (ev) => {
     const t = ev?.type || ''
-    if (t.startsWith('flow.')) {
+    if (t === 'flow.step_approved' || t.startsWith('flow.')) {
       loadInstances(true)
       refreshTodoCount()
       if (detailOpen.value && detail.value?.id && ev.target_id === detail.value.id) {

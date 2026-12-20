@@ -27,7 +27,9 @@ type flowInstanceResp struct {
 
 type flowDetailResp struct {
 	flowInstanceResp
-	Logs []store.FlowLog `json:"logs"`
+	Logs    []store.FlowLog         `json:"logs"`
+	Steps   []store.FlowStep        `json:"steps"`
+	CCUsers []store.AssigneeSummary `json:"cc_users"`
 }
 
 func toTemplateResp(t store.FlowTemplate) flowTemplateResp {
@@ -43,7 +45,24 @@ func toInstanceResp(fi store.FlowInstance) flowInstanceResp {
 }
 
 func toDetailResp(d *store.FlowDetail) flowDetailResp {
-	return flowDetailResp{flowInstanceResp: toInstanceResp(d.FlowInstance), Logs: d.Logs}
+	logs := d.Logs
+	if logs == nil {
+		logs = []store.FlowLog{}
+	}
+	steps := d.Steps
+	if steps == nil {
+		steps = []store.FlowStep{}
+	}
+	ccUsers := d.CCUsers
+	if ccUsers == nil {
+		ccUsers = []store.AssigneeSummary{}
+	}
+	return flowDetailResp{
+		flowInstanceResp: toInstanceResp(d.FlowInstance),
+		Logs:             logs,
+		Steps:            steps,
+		CCUsers:          ccUsers,
+	}
 }
 
 func (s *Server) handleListFlowTemplates(w http.ResponseWriter, r *http.Request) {
@@ -60,8 +79,72 @@ func (s *Server) handleListFlowTemplates(w http.ResponseWriter, r *http.Request)
 }
 
 type createFlowReq struct {
-	TemplateID int64          `json:"template_id"`
-	FormData   map[string]any `json:"form_data"`
+	TemplateID  int64          `json:"template_id"`
+	FormData    map[string]any `json:"form_data"`
+	ApproverIDs []int64        `json:"approver_ids"`
+	CCUserIDs   []int64        `json:"cc_user_ids"`
+}
+
+func parseIDSlice(raw any) ([]int64, bool) {
+	if raw == nil {
+		return nil, true
+	}
+	items, ok := raw.([]any)
+	if !ok {
+		return nil, false
+	}
+	out := make([]int64, 0, len(items))
+	for _, item := range items {
+		parsed, err := strconv.ParseInt(strings.TrimSpace(fmt.Sprintf("%v", item)), 10, 64)
+		if err != nil || parsed < 1 {
+			return nil, false
+		}
+		out = append(out, parsed)
+	}
+	return out, true
+}
+
+func collectFlowRecipients(d *store.FlowDetail, includeApplicant, includeAssignee, includeCC bool) []int64 {
+	if d == nil {
+		return nil
+	}
+	seen := make(map[int64]bool)
+	out := make([]int64, 0)
+	add := func(id int64) {
+		if id > 0 && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	if includeApplicant {
+		add(d.ApplicantID)
+	}
+	if includeAssignee && d.AssigneeID != nil {
+		add(*d.AssigneeID)
+	}
+	if includeCC {
+		for _, u := range d.CCUsers {
+			add(u.ID)
+		}
+	}
+	return out
+}
+
+func flowEventPayload(d *store.FlowDetail) map[string]any {
+	var assigneeVal int64
+	if d.AssigneeID != nil {
+		assigneeVal = *d.AssigneeID
+	}
+	return map[string]any{
+		"title":         d.Title,
+		"status":        d.Status,
+		"priority":      d.Priority,
+		"template_name": d.TemplateName,
+		"applicant_id":  d.ApplicantID,
+		"assignee_id":   assigneeVal,
+		"current_step":  d.CurrentStep,
+		"total_steps":   d.TotalSteps,
+	}
 }
 
 func strVal(m map[string]any, keys ...string) string {
@@ -104,6 +187,59 @@ func (s *Server) handleCreateFlowInstance(w http.ResponseWriter, r *http.Request
 		}
 		assigneeID = &parsed
 	}
+	approverIDs := req.ApproverIDs
+	if len(approverIDs) == 0 {
+		if rawList, ok := fd["approver_ids"]; ok {
+			parsedList, valid := parseIDSlice(rawList)
+			if !valid {
+				writeError(w, http.StatusUnprocessableEntity, "无效的多级审批人列表")
+				return
+			}
+			approverIDs = parsedList
+		}
+	}
+	for _, aid := range approverIDs {
+		if aid < 1 {
+			writeError(w, http.StatusUnprocessableEntity, "无效的审批人 ID")
+			return
+		}
+		if _, err := s.Store.GetUserByID(r.Context(), aid); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, "审批人不存在")
+			return
+		}
+	}
+	if len(approverIDs) > 0 {
+		first := approverIDs[0]
+		assigneeID = &first
+	} else if assigneeID != nil {
+		if _, err := s.Store.GetUserByID(r.Context(), *assigneeID); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, "审批人/负责人不存在")
+			return
+		}
+	}
+
+	ccUserIDs := req.CCUserIDs
+	if len(ccUserIDs) == 0 {
+		if rawCC, ok := fd["cc_user_ids"]; ok {
+			parsedCC, valid := parseIDSlice(rawCC)
+			if !valid {
+				writeError(w, http.StatusUnprocessableEntity, "无效的抄送人列表")
+				return
+			}
+			ccUserIDs = parsedCC
+		}
+	}
+	for _, uid := range ccUserIDs {
+		if uid < 1 {
+			writeError(w, http.StatusUnprocessableEntity, "无效的抄送人 ID")
+			return
+		}
+		if _, err := s.Store.GetUserByID(r.Context(), uid); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, "抄送人不存在")
+			return
+		}
+	}
+
 	priority := strVal(fd, "priority")
 	if priority == "normal" || priority == "" {
 		priority = "medium"
@@ -130,7 +266,7 @@ func (s *Server) handleCreateFlowInstance(w http.ResponseWriter, r *http.Request
 		Priority:     priority,
 		DueDate:      dueDate,
 		Remark:       strVal(fd, "description", "remark"),
-	}, tpl.Name == "任务安排")
+	}, approverIDs, ccUserIDs, tpl.Name == "任务安排")
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "流程发起失败")
 		return
@@ -143,7 +279,8 @@ func (s *Server) handleCreateFlowInstance(w http.ResponseWriter, r *http.Request
 		Title:        fmt.Sprintf("新流程申请：%s", detail.Title),
 		Body:         fmt.Sprintf("%s 发起了「%s」：%s", cur.Name, tpl.Name, detail.Title),
 		Link:         fmt.Sprintf("/flows?id=%d", detail.ID),
-		RecipientIDs: collectRecipients(detail.AssigneeID),
+		RecipientIDs: collectFlowRecipients(detail, false, true, true),
+		Payload:      flowEventPayload(detail),
 	})
 	writeJSON(w, http.StatusCreated, toDetailResp(detail))
 }
@@ -182,6 +319,22 @@ func (s *Server) handleGetFlowInstance(w http.ResponseWriter, r *http.Request) {
 	if !canView {
 		for _, l := range detail.Logs {
 			if l.OperatorID == cur.ID {
+				canView = true
+				break
+			}
+		}
+	}
+	if !canView {
+		for _, st := range detail.Steps {
+			if st.ApproverID == cur.ID {
+				canView = true
+				break
+			}
+		}
+	}
+	if !canView {
+		for _, cc := range detail.CCUsers {
+			if cc.ID == cur.ID {
 				canView = true
 				break
 			}
@@ -240,26 +393,41 @@ func (s *Server) handleFlowAction(action string) http.HandlerFunc {
 		}
 		s.audit(r, "flow_"+action, "flow", fmt.Sprintf("%d", id), comment)
 		evType := "flow." + action + "d"
-		if action == "cancel" {
-			evType = "flow.cancelled"
-		}
 		evTitle := "流程状态更新：" + updated.Title
-		switch evType {
-		case "flow.approved":
-			evTitle = "流程已通过：" + updated.Title
-		case "flow.rejected":
+		evBody := fmt.Sprintf("%s 操作了「%s」（%s）", cur.Name, updated.Title, action)
+		var recipients []int64
+
+		switch action {
+		case "approve":
+			if updated.Status == "pending" {
+				evType = "flow.step_approved"
+				evTitle = fmt.Sprintf("流程第 %d 步已通过：%s", updated.CurrentStep-1, updated.Title)
+				evBody = fmt.Sprintf("%s 通过了当前节点，已转交第 %d 步审批", cur.Name, updated.CurrentStep)
+				recipients = collectFlowRecipients(updated, true, true, false)
+			} else {
+				evType = "flow.approved"
+				evTitle = "流程已通过：" + updated.Title
+				recipients = collectFlowRecipients(updated, true, false, true)
+			}
+		case "reject":
+			evType = "flow.rejected"
 			evTitle = "流程已驳回：" + updated.Title
-		case "flow.cancelled":
+			recipients = collectFlowRecipients(updated, true, false, true)
+		case "cancel":
+			evType = "flow.cancelled"
 			evTitle = "流程已撤销：" + updated.Title
+			recipients = collectFlowRecipients(updated, false, true, true)
 		}
+
 		s.publishEvent(r, events.Event{
 			Type:         evType,
 			TargetType:   "flow",
 			TargetID:     id,
 			Title:        evTitle,
-			Body:         fmt.Sprintf("%s 操作了「%s」（%s）", cur.Name, updated.Title, action),
+			Body:         evBody,
 			Link:         fmt.Sprintf("/flows?id=%d", id),
-			RecipientIDs: collectRecipients(&updated.ApplicantID, updated.AssigneeID),
+			RecipientIDs: recipients,
+			Payload:      flowEventPayload(updated),
 		})
 		writeJSON(w, http.StatusOK, toDetailResp(updated))
 	}
