@@ -2,51 +2,51 @@
   <div class="space-y-4">
     <!-- Toolbar -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-      <div class="flex flex-wrap items-center gap-2">
-        <div class="relative">
-          <Search class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2" style="color: var(--tb-text-muted);" />
-          <input v-model="keyword" type="text" placeholder="搜索任务或负责人…" class="tb-input !pl-8 !py-1.5 !w-52" />
+      <div class="flex flex-wrap items-center gap-2.5 flex-1">
+        <div class="relative flex-1 sm:flex-none">
+          <Search class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2" style="color: var(--tb-text-muted);" />
+          <input v-model="keyword" type="text" placeholder="搜索任务或负责人…" class="tb-input !pl-9 !py-2 sm:!w-60" />
         </div>
-        <select v-model="priorityFilter" class="tb-input !py-1.5 !w-auto text-xs">
+        <select v-model="priorityFilter" class="tb-input !py-2 !w-auto text-[13px]">
           <option value="all">全部优先级</option>
           <option value="high">高优先级</option>
           <option value="medium">中优先级</option>
           <option value="low">低优先级</option>
         </select>
       </div>
-      <div class="flex items-center gap-2">
-        <div class="inline-flex p-0.5 rounded-lg border text-xs" style="background: var(--tb-surface); border-color: var(--tb-border);">
+      <div class="flex items-center justify-between sm:justify-end gap-2.5">
+        <div class="inline-flex p-1 rounded-xl border text-[13px]" style="background: var(--tb-surface); border-color: var(--tb-border);">
           <button
             type="button"
-            class="px-2.5 py-1 rounded-md cursor-pointer transition-colors"
+            class="px-3 py-1 rounded-lg cursor-pointer transition-colors"
             :style="viewMode === 'kanban' ? 'background: var(--tb-accent-soft); color: var(--tb-accent-text); font-weight: 500;' : 'color: var(--tb-text-muted);'"
             @click="viewMode = 'kanban'"
           >看板</button>
           <button
             type="button"
-            class="px-2.5 py-1 rounded-md cursor-pointer transition-colors"
+            class="px-3 py-1 rounded-lg cursor-pointer transition-colors"
             :style="viewMode === 'list' ? 'background: var(--tb-accent-soft); color: var(--tb-accent-text); font-weight: 500;' : 'color: var(--tb-text-muted);'"
             @click="viewMode = 'list'"
           >列表</button>
         </div>
         <button type="button" class="tb-btn-primary" @click="openCreate('todo')">
-          <Plus class="w-3.5 h-3.5" />新建任务
+          <Plus class="w-4 h-4" />新建任务
         </button>
       </div>
     </div>
 
     <!-- Loading -->
-    <div v-if="loading" class="py-12 text-center text-xs" style="color: var(--tb-text-muted);">加载任务中…</div>
+    <div v-if="loading" class="py-14 text-center text-[13px]" style="color: var(--tb-text-muted);">加载任务中…</div>
 
-    <!-- Drag-and-Drop Kanban View -->
-    <div v-else-if="viewMode === 'kanban'" class="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
+    <!-- Drag-and-Drop Kanban View (horizontal snap-swipe on mobile!) -->
+    <div v-else-if="viewMode === 'kanban'" class="flex md:grid md:grid-cols-3 gap-4 overflow-x-auto md:overflow-visible snap-x snap-mandatory -mx-4 px-4 md:mx-0 md:px-0 pb-2 items-start">
       <section
         v-for="col in columns"
         :key="col.key"
-        class="rounded-xl p-3 border space-y-2.5 min-h-[260px] transition-colors"
+        class="min-w-[84vw] sm:min-w-[300px] md:min-w-0 snap-center rounded-2xl p-4 space-y-3 min-h-[300px] transition-colors border"
         :style="dragOverCol === col.key
           ? 'background: var(--tb-accent-soft); border-color: var(--tb-accent);'
-          : 'background: var(--tb-sidebar); border-color: var(--tb-border);'"
+          : 'background: var(--tb-subtle); border-color: var(--tb-border);'"
         @dragover.prevent="onDragOver(col.key)"
         @dragleave="onDragLeave(col.key)"
         @drop.prevent="onDrop(col.key)"
@@ -84,7 +84,7 @@
             v-for="task in tasksByCol(col.key)"
             :key="task.id"
             :draggable="canEdit(task)"
-            class="tb-card p-3 space-y-2 cursor-pointer transition-all hover:border-[var(--tb-border-strong)] hover:-translate-y-[1px]"
+            class="tb-card !rounded-xl p-4 space-y-2.5 cursor-pointer transition-all hover:-translate-y-[1px]"
             :class="draggingId === task.id ? 'opacity-45' : ''"
             @dragstart="onDragStart(task, $event)"
             @dragend="onDragEnd"

@@ -15,57 +15,71 @@
         </button>
       </div>
 
-      <div class="tb-card overflow-hidden">
-        <div class="overflow-x-auto">
-          <table class="w-full text-xs text-left">
-            <thead class="border-b" style="background: var(--tb-subtle); border-color: var(--tb-border); color: var(--tb-text-muted);">
-              <tr>
-                <th class="px-4 py-2.5 font-medium">成员</th>
-                <th class="px-4 py-2.5 font-medium">账号</th>
-                <th class="px-4 py-2.5 font-medium">角色 / 职能</th>
-                <th class="px-4 py-2.5 font-medium">学院/部门</th>
-                <th class="px-4 py-2.5 font-medium">学号/工号</th>
-                <th class="px-4 py-2.5 font-medium">状态</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y" style="border-color: var(--tb-border);">
-              <tr v-if="loading">
-                <td colspan="6" class="px-4 py-10 text-center" style="color: var(--tb-text-muted);">加载中…</td>
-              </tr>
-              <tr v-else-if="filtered.length === 0">
-                <td colspan="6" class="px-4 py-10 text-center" style="color: var(--tb-text-muted);">暂无匹配成员</td>
-              </tr>
-              <tr v-for="m in filtered" :key="m.id" class="hover:bg-[var(--tb-subtle)] transition-colors">
-                <td class="px-4 py-2.5">
-                  <div class="flex items-center gap-2.5">
-                    <div class="w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-semibold text-white shrink-0" style="background: var(--tb-accent);">
-                      {{ (m.initials || m.name || 'U').slice(0, 2) }}
-                    </div>
-                    <span class="font-medium">{{ m.name }}</span>
-                  </div>
-                </td>
-                <td class="px-4 py-2.5 font-mono" style="color: var(--tb-text-secondary);">{{ m.username }}</td>
-                <td class="px-4 py-2.5">
-                  <span class="px-2 py-0.5 rounded-full font-medium" :style="m.is_admin ? 'background: var(--tb-accent-soft); color: var(--tb-accent-text);' : 'background: var(--tb-subtle); color: var(--tb-text-secondary);'">
-                    {{ m.role }}
-                  </span>
-                  <span v-if="m.team_role" class="ml-1.5" style="color: var(--tb-text-muted);">{{ m.team_role }}</span>
-                </td>
-                <td class="px-4 py-2.5" style="color: var(--tb-text-secondary);">{{ m.college || '-' }}</td>
-                <td class="px-4 py-2.5 font-mono" style="color: var(--tb-text-muted);">{{ m.student_id || '-' }}</td>
-                <td class="px-4 py-2.5">
-                  <span
-                    class="px-2 py-0.5 rounded-full font-medium"
-                    :style="m.must_change_password
-                      ? 'background: var(--tb-warning-soft); color: var(--tb-warning);'
-                      : 'background: var(--tb-success-soft); color: var(--tb-success);'"
-                  >{{ m.must_change_password ? '待改密' : '正常' }}</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+      <div v-if="loading" class="tb-card py-12 text-center text-[13px]" style="color: var(--tb-text-muted);">加载中…</div>
+      <div v-else-if="filtered.length === 0" class="tb-card py-12 text-center text-[13px]" style="color: var(--tb-text-muted);">暂无匹配成员</div>
+      <template v-else>
+        <div class="md:hidden space-y-3">
+          <article v-for="m in filtered" :key="m.id" class="tb-card p-4 flex items-center gap-3">
+            <div class="w-10 h-10 rounded-full flex items-center justify-center text-xs font-semibold text-white shrink-0" style="background: var(--tb-accent);">
+              {{ (m.initials || m.name || 'U').slice(0, 2) }}
+            </div>
+            <div class="min-w-0 flex-1 space-y-0.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[14px] font-semibold truncate">{{ m.name }}</span>
+                <span class="text-[11px] px-2 py-0.5 rounded-full font-medium shrink-0" :style="m.must_change_password ? 'background: var(--tb-warning-soft); color: var(--tb-warning);' : 'background: var(--tb-success-soft); color: var(--tb-success);'">
+                  {{ m.must_change_password ? '待改密' : '正常' }}
+                </span>
+              </div>
+              <div class="text-xs font-mono truncate" style="color: var(--tb-text-muted);">{{ m.username }} · {{ m.role }}<template v-if="m.team_role"> · {{ m.team_role }}</template></div>
+            </div>
+          </article>
         </div>
-      </div>
+        <div class="hidden md:block tb-card overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-[13px] text-left">
+              <thead class="border-b" style="background: var(--tb-subtle); border-color: var(--tb-border); color: var(--tb-text-muted);">
+                <tr>
+                  <th class="px-5 py-3 font-medium">成员</th>
+                  <th class="px-5 py-3 font-medium">账号</th>
+                  <th class="px-5 py-3 font-medium">角色 / 职能</th>
+                  <th class="px-5 py-3 font-medium">学院/部门</th>
+                  <th class="px-5 py-3 font-medium">学号/工号</th>
+                  <th class="px-5 py-3 font-medium">状态</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y" style="border-color: var(--tb-border);">
+                <tr v-for="m in filtered" :key="m.id" class="hover:bg-[var(--tb-subtle)] transition-colors">
+                  <td class="px-5 py-3.5">
+                    <div class="flex items-center gap-3">
+                      <div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold text-white shrink-0" style="background: var(--tb-accent);">
+                        {{ (m.initials || m.name || 'U').slice(0, 2) }}
+                      </div>
+                      <span class="font-medium">{{ m.name }}</span>
+                    </div>
+                  </td>
+                  <td class="px-5 py-3.5 font-mono text-xs" style="color: var(--tb-text-secondary);">{{ m.username }}</td>
+                  <td class="px-5 py-3.5">
+                    <span class="text-xs px-2.5 py-0.5 rounded-full font-medium" :style="m.is_admin ? 'background: var(--tb-accent-soft); color: var(--tb-accent-text);' : 'background: var(--tb-subtle); color: var(--tb-text-secondary);'">
+                      {{ m.role }}
+                    </span>
+                    <span v-if="m.team_role" class="ml-1.5 text-xs" style="color: var(--tb-text-muted);">{{ m.team_role }}</span>
+                  </td>
+                  <td class="px-5 py-3.5" style="color: var(--tb-text-secondary);">{{ m.college || '-' }}</td>
+                  <td class="px-5 py-3.5 font-mono text-xs" style="color: var(--tb-text-muted);">{{ m.student_id || '-' }}</td>
+                  <td class="px-5 py-3.5">
+                    <span
+                      class="text-xs px-2.5 py-0.5 rounded-full font-medium"
+                      :style="m.must_change_password
+                        ? 'background: var(--tb-warning-soft); color: var(--tb-warning);'
+                        : 'background: var(--tb-success-soft); color: var(--tb-success);'"
+                    >{{ m.must_change_password ? '待改密' : '正常' }}</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </template>
 
       <SlideDrawer :open="drawerOpen" subtitle="团队成员" title="添加新成员" @close="drawerOpen = false">
         <form class="space-y-3.5" @submit.prevent="submitMember">

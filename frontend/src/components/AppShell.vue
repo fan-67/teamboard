@@ -1,177 +1,233 @@
 <template>
-  <div class="min-h-screen flex" style="background: var(--tb-bg); color: var(--tb-text);">
-    <!-- Mobile Backdrop -->
-    <div
-      v-if="mobileMenuOpen"
-      class="fixed inset-0 z-30 bg-black/40 lg:hidden"
-      @click="mobileMenuOpen = false"
-    />
+  <div class="min-h-screen flex" style="background: var(--tb-shell); color: var(--tb-text);">
+    <!-- Mobile Sidebar Backdrop -->
+    <Transition name="tb-fade">
+      <div
+        v-if="mobileMenuOpen"
+        class="fixed inset-0 z-30 bg-black/35 backdrop-blur-[1px] lg:hidden"
+        @click="mobileMenuOpen = false"
+      />
+    </Transition>
 
-    <!-- Left Sidebar -->
+    <!-- Sidebar (floats seamlessly on soft shell background) -->
     <aside
       :class="[
-        'fixed inset-y-0 left-0 z-40 w-56 flex flex-col border-r transition-transform duration-200 lg:static lg:translate-x-0 shrink-0',
-        mobileMenuOpen ? 'translate-x-0' : '-translate-x-full',
+        'fixed inset-y-0 left-0 z-40 w-[244px] flex flex-col transition-transform duration-200 lg:static lg:translate-x-0 shrink-0 px-3.5 py-4',
+        mobileMenuOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full',
       ]"
-      style="background: var(--tb-sidebar); border-color: var(--tb-border);"
+      style="background: var(--tb-shell);"
     >
-      <!-- Brand -->
-      <div class="h-13 px-3.5 flex items-center justify-between border-b shrink-0" style="border-color: var(--tb-border);">
-        <router-link to="/dashboard" class="flex items-center gap-2.5 min-w-0">
+      <!-- Brand Header -->
+      <div class="flex items-center justify-between px-2 pb-5">
+        <router-link to="/dashboard" class="flex items-center gap-3 min-w-0" @click="mobileMenuOpen = false">
           <div
-            class="w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold text-white shrink-0"
-            style="background: var(--tb-accent);"
+            class="w-9 h-9 rounded-xl flex items-center justify-center text-xs font-bold text-white shadow-sm shrink-0"
+            style="background: linear-gradient(135deg, var(--tb-accent), var(--tb-accent-hover));"
           >TB</div>
           <div class="min-w-0">
-            <div class="text-sm font-semibold tracking-tight leading-none truncate">TeamBoard</div>
-            <div class="text-[11px] mt-0.5 truncate" style="color: var(--tb-text-muted);">团队协作工作台</div>
+            <div class="text-[15px] font-semibold tracking-tight leading-tight truncate">TeamBoard</div>
+            <div class="text-[12px] truncate mt-0.5" style="color: var(--tb-text-muted);">团队协作工作台</div>
           </div>
         </router-link>
-        <span class="text-[10px] font-mono px-1.5 py-0.5 rounded" style="background: var(--tb-accent-soft); color: var(--tb-accent-text);">v0.2</span>
+        <span class="text-[11px] font-mono px-1.5 py-0.5 rounded-md" style="background: var(--tb-accent-soft); color: var(--tb-accent-text);">v0.2</span>
       </div>
 
-      <!-- Command Palette Trigger -->
-      <div class="px-3 pt-3">
-        <button
-          type="button"
-          class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer transition-colors hover:border-[var(--tb-border-strong)]"
-          style="background: var(--tb-surface); border-color: var(--tb-border); color: var(--tb-text-muted);"
-          @click="cmdOpen = true"
-        >
-          <span class="flex items-center gap-1.5 truncate"><Search class="w-3.5 h-3.5 shrink-0" /><span>搜索或命令…</span></span>
-          <kbd class="font-mono text-[10px] px-1 py-0.5 rounded border shrink-0" style="border-color: var(--tb-border);">⌘K</kbd>
-        </button>
-      </div>
+      <!-- Command Search Pill -->
+      <button
+        type="button"
+        class="w-full flex items-center justify-between gap-2 px-3 py-2.5 mb-5 rounded-xl text-[13px] cursor-pointer transition-colors"
+        style="background: var(--tb-surface); color: var(--tb-text-muted); box-shadow: var(--tb-shadow-sm);"
+        @click="cmdOpen = true"
+      >
+        <span class="flex items-center gap-2 truncate"><Search class="w-4 h-4 shrink-0" /><span>搜索或命令…</span></span>
+        <kbd class="font-mono text-[11px] px-1.5 py-0.5 rounded-md shrink-0" style="background: var(--tb-subtle); color: var(--tb-text-secondary);">⌘K</kbd>
+      </button>
 
       <!-- Navigation -->
-      <nav class="flex-1 overflow-y-auto px-2.5 py-3 space-y-5 text-[13px]">
-        <div class="space-y-0.5">
-          <div class="px-2 pb-1 text-[11px] font-medium uppercase tracking-wider" style="color: var(--tb-text-muted);">工作空间</div>
+      <nav class="flex-1 overflow-y-auto space-y-6 text-[13.5px]">
+        <div class="space-y-1">
+          <div class="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider" style="color: var(--tb-text-muted);">工作空间</div>
           <router-link
             v-for="item in workspaceNav"
             :key="item.to"
             :to="item.to"
-            class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg transition-colors"
+            class="flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl transition-all"
             :style="isActive(item.to)
-              ? 'background: var(--tb-accent-soft); color: var(--tb-accent-text); font-weight: 500;'
+              ? 'background: var(--tb-surface); color: var(--tb-text); font-weight: 600; box-shadow: var(--tb-shadow-sm);'
               : 'color: var(--tb-text-secondary);'"
             @click="mobileMenuOpen = false"
           >
-            <span class="flex items-center gap-2 min-w-0">
-              <component :is="item.icon" class="w-4 h-4 shrink-0" />
+            <span class="flex items-center gap-3 min-w-0">
+              <component :is="item.icon" class="w-[18px] h-[18px] shrink-0" :style="isActive(item.to) ? 'color: var(--tb-accent);' : 'opacity: 0.78;'" />
               <span class="truncate">{{ item.label }}</span>
             </span>
             <span
               v-if="item.badge && item.badge > 0"
-              class="text-[11px] font-mono px-1.5 py-0.2 rounded-full tabular-nums"
+              class="text-[11px] font-mono font-medium px-2 py-0.5 rounded-full tabular-nums"
               style="background: var(--tb-warning-soft); color: var(--tb-warning);"
             >{{ item.badge }}</span>
           </router-link>
         </div>
 
-        <div v-if="hasPermission('team:manage')" class="space-y-0.5">
-          <div class="px-2 pb-1 text-[11px] font-medium uppercase tracking-wider" style="color: var(--tb-text-muted);">管理</div>
+        <div v-if="hasPermission('team:manage')" class="space-y-1">
+          <div class="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider" style="color: var(--tb-text-muted);">管理与安全</div>
           <router-link
             v-for="item in adminNav"
             :key="item.to"
             :to="item.to"
-            class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors"
+            class="flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all"
             :style="isActive(item.to)
-              ? 'background: var(--tb-accent-soft); color: var(--tb-accent-text); font-weight: 500;'
+              ? 'background: var(--tb-surface); color: var(--tb-text); font-weight: 600; box-shadow: var(--tb-shadow-sm);'
               : 'color: var(--tb-text-secondary);'"
             @click="mobileMenuOpen = false"
           >
-            <component :is="item.icon" class="w-4 h-4 shrink-0" />
+            <component :is="item.icon" class="w-[18px] h-[18px] shrink-0" :style="isActive(item.to) ? 'color: var(--tb-accent);' : 'opacity: 0.78;'" />
             <span class="truncate">{{ item.label }}</span>
           </router-link>
         </div>
       </nav>
 
-      <!-- Footer User -->
-      <div class="p-2.5 border-t space-y-1.5" style="border-color: var(--tb-border);">
-        <div class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg" style="background: var(--tb-surface); border: 1px solid var(--tb-border);">
-          <router-link to="/personal" class="flex items-center gap-2 min-w-0 flex-1" @click="mobileMenuOpen = false">
+      <!-- User Footer Card -->
+      <div class="pt-4 mt-auto">
+        <div
+          class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl"
+          style="background: var(--tb-surface); box-shadow: var(--tb-shadow-sm);"
+        >
+          <router-link to="/personal" class="flex items-center gap-2.5 min-w-0 flex-1" @click="mobileMenuOpen = false">
             <div
-              class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold text-white shrink-0"
+              class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold text-white shrink-0"
               style="background: var(--tb-accent);"
             >{{ userInitials }}</div>
             <div class="min-w-0">
-              <div class="text-xs font-medium truncate">{{ user?.name || '用户' }}</div>
+              <div class="text-[13px] font-medium truncate">{{ user?.name || '用户' }}</div>
               <div class="text-[11px] truncate" style="color: var(--tb-text-muted);">{{ user?.role || '成员' }}</div>
             </div>
           </router-link>
           <button
             type="button"
-            class="p-1 rounded-md cursor-pointer transition-colors hover:bg-[var(--tb-subtle)]"
+            class="p-1.5 rounded-lg cursor-pointer transition-colors hover:bg-[var(--tb-subtle)]"
             style="color: var(--tb-text-muted);"
             title="退出登录"
             @click="onLogout"
           >
-            <LogOut class="w-3.5 h-3.5" />
+            <LogOut class="w-4 h-4" />
           </button>
         </div>
       </div>
     </aside>
 
-    <!-- Main Column -->
-    <div class="flex-1 flex flex-col min-w-0">
-      <header
-        class="h-13 px-4 lg:px-6 flex items-center justify-between gap-3 border-b sticky top-0 z-20 shrink-0 backdrop-blur-md"
-        style="background: color-mix(in srgb, var(--tb-surface) 90%, transparent); border-color: var(--tb-border);"
+    <!-- Inset Floating Workspace Panel (distinct modern SaaS feel) -->
+    <div class="flex-1 flex flex-col min-w-0 lg:p-2.5 lg:pl-0">
+      <div
+        class="flex-1 flex flex-col min-w-0 lg:rounded-2xl overflow-hidden"
+        style="background: var(--tb-bg); box-shadow: var(--tb-shadow-sm);"
       >
-        <div class="flex items-center gap-2.5 min-w-0">
-          <button
-            type="button"
-            class="p-1.5 rounded-md border lg:hidden cursor-pointer"
-            style="border-color: var(--tb-border); color: var(--tb-text-secondary);"
-            @click="mobileMenuOpen = true"
-          >
-            <Menu class="w-4 h-4" />
-          </button>
-          <span class="text-xs hidden sm:inline" style="color: var(--tb-text-muted);">TeamBoard</span>
-          <span class="text-xs hidden sm:inline" style="color: var(--tb-border-strong);">/</span>
-          <h1 class="text-sm font-semibold truncate">{{ pageTitle }}</h1>
-        </div>
-        <div class="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            class="tb-btn-ghost !px-2.5 !py-1.5"
-            :title="isDark ? '切换亮色模式' : '切换暗色模式'"
-            @click="toggleTheme"
-          >
-            <Sun v-if="isDark" class="w-3.5 h-3.5" />
-            <Moon v-else class="w-3.5 h-3.5" />
-            <span class="hidden sm:inline text-xs">{{ isDark ? '亮色' : '暗色' }}</span>
-          </button>
-          <router-link to="/personal" class="tb-btn-ghost !px-2.5 !py-1.5 hidden sm:inline-flex">
-            <UserCircle class="w-3.5 h-3.5" />
-            <span class="text-xs">个人设置</span>
-          </router-link>
-        </div>
-      </header>
+        <!-- Top Bar -->
+        <header
+          class="h-14 sm:h-16 px-4 sm:px-7 flex items-center justify-between gap-3 border-b sticky top-0 z-20 shrink-0 backdrop-blur-md"
+          style="background: color-mix(in srgb, var(--tb-bg) 88%, transparent); border-color: var(--tb-border);"
+        >
+          <div class="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              class="p-2 -ml-1 rounded-xl lg:hidden cursor-pointer hover:bg-[var(--tb-hover)]"
+              style="color: var(--tb-text-secondary);"
+              aria-label="打开菜单"
+              @click="mobileMenuOpen = true"
+            >
+              <Menu class="w-5 h-5" />
+            </button>
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="text-[13px] hidden sm:inline" style="color: var(--tb-text-muted);">工作空间</span>
+              <span class="text-[13px] hidden sm:inline" style="color: var(--tb-border-strong);">/</span>
+              <h1 class="text-[15px] sm:text-base font-semibold tracking-tight truncate">{{ pageTitle }}</h1>
+            </div>
+          </div>
 
-      <main class="flex-1 p-4 lg:p-6 max-w-[1440px] w-full mx-auto min-w-0">
-        <router-view />
-      </main>
+          <div class="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              class="p-2 sm:hidden rounded-xl cursor-pointer hover:bg-[var(--tb-hover)]"
+              style="color: var(--tb-text-secondary);"
+              aria-label="搜索"
+              @click="cmdOpen = true"
+            >
+              <Search class="w-[18px] h-[18px]" />
+            </button>
+            <button
+              type="button"
+              class="tb-btn-ghost !px-3 !py-1.5 !rounded-xl"
+              :title="isDark ? '切换亮色模式' : '切换暗色模式'"
+              @click="toggleTheme"
+            >
+              <Sun v-if="isDark" class="w-4 h-4" />
+              <Moon v-else class="w-4 h-4" />
+              <span class="hidden sm:inline text-[13px]">{{ isDark ? '亮色' : '暗色' }}</span>
+            </button>
+            <router-link to="/personal" class="tb-btn-ghost !px-3 !py-1.5 !rounded-xl hidden sm:inline-flex">
+              <UserCircle class="w-4 h-4" />
+              <span class="text-[13px]">个人设置</span>
+            </router-link>
+          </div>
+        </header>
+
+        <!-- Scrollable Page Body with generous breathing room -->
+        <main class="flex-1 px-4 sm:px-7 lg:px-10 py-6 sm:py-8 pb-24 lg:pb-10 w-full max-w-[1280px] mx-auto min-w-0">
+          <router-view />
+        </main>
+      </div>
     </div>
+
+    <!-- Mobile Bottom Tab Bar (native-app feel on phones) -->
+    <nav
+      class="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t backdrop-blur-lg safe-bottom"
+      style="background: color-mix(in srgb, var(--tb-surface) 92%, transparent); border-color: var(--tb-border);"
+    >
+      <div class="grid grid-cols-4 h-16">
+        <router-link
+          v-for="item in mobileTabs"
+          :key="item.to"
+          :to="item.to"
+          class="relative flex flex-col items-center justify-center gap-1 text-[11px] transition-colors"
+          :style="isActive(item.to) ? 'color: var(--tb-accent); font-weight: 600;' : 'color: var(--tb-text-muted);'"
+        >
+          <component :is="item.icon" class="w-5 h-5" />
+          <span>{{ item.shortLabel }}</span>
+          <span
+            v-if="item.badge && item.badge > 0"
+            class="absolute top-2 right-[24%] min-w-[16px] h-4 px-1 rounded-full text-[10px] font-mono font-semibold flex items-center justify-center text-white"
+            style="background: var(--tb-warning);"
+          >{{ item.badge }}</span>
+        </router-link>
+        <button
+          type="button"
+          class="flex flex-col items-center justify-center gap-1 text-[11px] cursor-pointer"
+          style="color: var(--tb-text-muted);"
+          @click="mobileMenuOpen = true"
+        >
+          <Menu class="w-5 h-5" />
+          <span>更多</span>
+        </button>
+      </div>
+    </nav>
 
     <!-- Command Palette -->
     <CommandPalette :open="cmdOpen" @close="cmdOpen = false" />
 
-    <!-- Mandatory Force Password Change Modal -->
+    <!-- Force Password Change Modal -->
     <div
       v-if="user?.must_change_password"
-      class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-xs"
+      class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
     >
       <div class="tb-card w-full max-w-sm p-6 shadow-2xl space-y-4">
-        <div class="space-y-1">
-          <div class="flex items-center gap-2 text-sm font-semibold">
+        <div class="space-y-1.5">
+          <div class="flex items-center gap-2 text-base font-semibold">
             <Lock class="w-4 h-4" style="color: var(--tb-accent);" />
             <span>首次登录请修改初始密码</span>
           </div>
-          <p class="text-xs" style="color: var(--tb-text-muted);">为了保障账号安全，修改密码后即可正常使用全部功能。</p>
+          <p class="text-[13px]" style="color: var(--tb-text-muted);">为了保障账号安全，修改密码后即可正常使用全部功能。</p>
         </div>
-        <form class="space-y-3" @submit.prevent="submitForcePwd">
+        <form class="space-y-3.5" @submit.prevent="submitForcePwd">
           <div class="space-y-1">
             <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">当前密码</label>
             <input v-model="oldPwd" type="password" class="tb-input" required />
@@ -180,7 +236,7 @@
             <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">新密码（至少 6 位）</label>
             <input v-model="newPwd" type="password" class="tb-input" minlength="6" required />
           </div>
-          <p v-if="pwdErr" class="text-xs px-2.5 py-1.5 rounded-md" style="background: var(--tb-danger-soft); color: var(--tb-danger);">{{ pwdErr }}</p>
+          <p v-if="pwdErr" class="text-xs px-3 py-2 rounded-lg" style="background: var(--tb-danger-soft); color: var(--tb-danger);">{{ pwdErr }}</p>
           <button type="submit" class="tb-btn-primary w-full" :disabled="pwdSaving">
             {{ pwdSaving ? '提交中…' : '确认修改并继续' }}
           </button>
@@ -192,7 +248,7 @@
     <Transition name="tb-toast">
       <div
         v-if="toast.visible"
-        class="fixed bottom-5 right-5 z-50 px-3.5 py-2.5 rounded-lg border shadow-lg text-xs font-medium max-w-xs"
+        class="fixed bottom-20 lg:bottom-6 right-4 lg:right-6 z-50 px-4 py-3 rounded-xl border shadow-lg text-[13px] font-medium max-w-xs"
         :style="toastStyle"
       >
         {{ toast.message }}
@@ -228,10 +284,11 @@ const pageTitle = computed(() => route.meta.title || '工作台')
 const userInitials = computed(() => (user.value?.initials || user.value?.name || 'U').slice(0, 2))
 
 const workspaceNav = computed(() => [
-  { to: '/dashboard', label: '总览看板', icon: LayoutDashboard },
-  { to: '/tasks', label: '任务看板', icon: KanbanSquare },
-  { to: '/flows', label: '审批中心', icon: GitPullRequestArrow, badge: todoCount.value },
+  { to: '/dashboard', label: '总览看板', shortLabel: '总览', icon: LayoutDashboard },
+  { to: '/tasks', label: '任务看板', shortLabel: '看板', icon: KanbanSquare },
+  { to: '/flows', label: '审批中心', shortLabel: '审批', icon: GitPullRequestArrow, badge: todoCount.value },
 ])
+const mobileTabs = computed(() => workspaceNav.value)
 const adminNav = [
   { to: '/team', label: '成员与权限', icon: Users },
   { to: '/audit', label: '审计日志', icon: ShieldCheck },
@@ -293,6 +350,8 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKey))
 </script>
 
 <style scoped>
+.tb-fade-enter-active, .tb-fade-leave-active { transition: opacity 180ms ease; }
+.tb-fade-enter-from, .tb-fade-leave-to { opacity: 0; }
 .tb-toast-enter-active, .tb-toast-leave-active { transition: all 180ms ease; }
 .tb-toast-enter-from, .tb-toast-leave-to { opacity: 0; transform: translateY(8px); }
 </style>

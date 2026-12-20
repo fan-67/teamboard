@@ -1,59 +1,84 @@
 <template>
-  <div class="space-y-6">
-    <!-- Welcome Row -->
-    <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-      <div>
-        <h2 class="text-lg font-semibold tracking-tight">你好，{{ user?.name || '成员' }}</h2>
-        <p class="text-xs mt-1" style="color: var(--tb-text-muted);">这里汇总了你的待办审批、团队任务进度与快捷入口。</p>
+  <div class="space-y-7 sm:space-y-8">
+    <!-- Hero Greeting Row -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div class="space-y-1">
+        <h2 class="text-xl sm:text-2xl font-semibold tracking-tight">{{ greeting }}，{{ user?.name || '成员' }}</h2>
+        <p class="text-[13.5px]" style="color: var(--tb-text-muted);">{{ todayLabel }} · 掌握团队待办审批与任务进展</p>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2.5">
         <router-link to="/tasks?create=1" class="tb-btn-primary">
-          <Plus class="w-3.5 h-3.5" />新建任务
+          <Plus class="w-4 h-4" />新建任务
         </router-link>
-        <router-link to="/flows" class="tb-btn-ghost">发起流程</router-link>
+        <router-link to="/flows" class="tb-btn-ghost">
+          <GitPullRequestArrow class="w-4 h-4" />发起流程
+        </router-link>
       </div>
     </div>
 
-    <!-- KPI Grid -->
-    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-      <div v-for="card in kpiCards" :key="card.label" class="tb-card p-4 space-y-2">
-        <div class="flex items-center justify-between text-xs" style="color: var(--tb-text-muted);">
-          <span>{{ card.label }}</span>
-          <component :is="card.icon" class="w-4 h-4 opacity-70" />
+    <!-- KPI Grid (soft tinted icon chips, generous spacing) -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-5">
+      <div
+        v-for="card in kpiCards"
+        :key="card.label"
+        class="tb-card p-4 sm:p-5 flex flex-col justify-between gap-4 transition-transform hover:-translate-y-[1px]"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[13px] font-medium" style="color: var(--tb-text-secondary);">{{ card.label }}</span>
+          <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0" :style="`background: ${card.softBg}; color: ${card.color};`">
+            <component :is="card.icon" class="w-[18px] h-[18px]" />
+          </div>
         </div>
-        <div class="text-2xl font-semibold tabular-nums tracking-tight">{{ card.value }}</div>
-        <div class="text-[11px]" :style="card.accent ? `color: ${card.accent};` : 'color: var(--tb-text-muted);'">{{ card.hint }}</div>
+        <div class="space-y-1">
+          <div class="text-2xl sm:text-3xl font-semibold tabular-nums tracking-tight leading-none">{{ card.value }}</div>
+          <div class="text-xs" style="color: var(--tb-text-muted);">{{ card.hint }}</div>
+        </div>
       </div>
     </section>
 
-    <!-- Main 2-Column Content -->
-    <section class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-      <!-- Pending Approvals -->
-      <div class="tb-card p-4 space-y-3 lg:col-span-2">
-        <div class="flex items-center justify-between">
-          <h3 class="text-sm font-semibold">待我审批</h3>
-          <router-link to="/flows" class="text-xs flex items-center gap-0.5 hover:underline" style="color: var(--tb-accent-text);">
-            查看全部 <ArrowRight class="w-3 h-3" />
+    <!-- Bento Main Grid -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+      <!-- Pending Approvals Inbox -->
+      <div class="tb-card p-5 sm:p-6 flex flex-col gap-4 lg:col-span-7">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <h3 class="text-[15px] font-semibold">待我审批</h3>
+            <span
+              v-if="todos.length > 0"
+              class="text-[11px] font-mono font-medium px-2 py-0.5 rounded-full"
+              style="background: var(--tb-warning-soft); color: var(--tb-warning);"
+            >{{ todos.length }}</span>
+          </div>
+          <router-link to="/flows" class="text-[13px] font-medium flex items-center gap-1 hover:opacity-80" style="color: var(--tb-accent-text);">
+            查看全部 <ArrowRight class="w-3.5 h-3.5" />
           </router-link>
         </div>
-        <div v-if="loading" class="py-8 text-center text-xs" style="color: var(--tb-text-muted);">加载中…</div>
-        <div v-else-if="todos.length === 0" class="py-8 text-center text-xs" style="color: var(--tb-text-muted);">
-          当前没有待处理审批，干得漂亮。
+
+        <div v-if="loading" class="py-12 text-center text-[13px]" style="color: var(--tb-text-muted);">加载中…</div>
+        <div v-else-if="todos.length === 0" class="flex-1 flex flex-col items-center justify-center py-10 text-center gap-3">
+          <div class="w-12 h-12 rounded-2xl flex items-center justify-center" style="background: var(--tb-success-soft); color: var(--tb-success);">
+            <CheckCircle2 class="w-6 h-6" />
+          </div>
+          <div class="space-y-1">
+            <div class="text-sm font-medium">所有审批已清空</div>
+            <p class="text-xs" style="color: var(--tb-text-muted);">当前没有需要你处理的流程申请，可以去看板推进新任务。</p>
+          </div>
+          <router-link to="/tasks" class="tb-btn-ghost mt-1">打开任务看板</router-link>
         </div>
         <div v-else class="divide-y" style="border-color: var(--tb-border);">
           <router-link
             v-for="item in todos.slice(0, 5)"
             :key="item.id"
             :to="`/flows?instance=${item.id}`"
-            class="flex items-center justify-between gap-3 py-2.5 hover:bg-[var(--tb-subtle)] -mx-2 px-2 rounded-lg transition-colors"
+            class="flex items-center justify-between gap-4 py-3.5 hover:bg-[var(--tb-subtle)] -mx-2 px-2.5 rounded-xl transition-colors"
           >
             <div class="min-w-0">
-              <div class="text-sm font-medium truncate">{{ item.title }}</div>
-              <div class="text-xs mt-0.5 truncate" style="color: var(--tb-text-muted);">
+              <div class="text-[14px] font-medium truncate">{{ item.title }}</div>
+              <div class="text-xs mt-1 truncate" style="color: var(--tb-text-muted);">
                 {{ item.template_name }} · 发起人：{{ item.applicant_name || '-' }}
               </div>
             </div>
-            <span class="text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0" style="background: var(--tb-warning-soft); color: var(--tb-warning);">
+            <span class="text-xs font-medium px-2.5 py-1 rounded-full shrink-0" style="background: var(--tb-warning-soft); color: var(--tb-warning);">
               待处理
             </span>
           </router-link>
@@ -61,38 +86,68 @@
       </div>
 
       <!-- Task Distribution -->
-      <div class="tb-card p-4 space-y-4">
-        <h3 class="text-sm font-semibold">任务分布</h3>
-        <div class="space-y-3 text-xs">
-          <div v-for="bar in bars" :key="bar.label" class="space-y-1.5">
-            <div class="flex items-center justify-between">
+      <div class="tb-card p-5 sm:p-6 flex flex-col gap-5 lg:col-span-5">
+        <div class="flex items-center justify-between">
+          <h3 class="text-[15px] font-semibold">任务分布</h3>
+          <span class="text-xs font-mono" style="color: var(--tb-text-muted);">共 {{ stats.total_tasks }} 项</span>
+        </div>
+
+        <!-- Combined Segmented Bar -->
+        <div class="h-3 rounded-full overflow-hidden flex gap-0.5" style="background: var(--tb-subtle);">
+          <div
+            v-for="bar in bars"
+            :key="bar.label"
+            class="h-full transition-all duration-300"
+            :style="bar.count > 0 ? `width: ${bar.pct}%; background: ${bar.color};` : 'width: 0;'"
+          />
+        </div>
+
+        <div class="space-y-3 text-[13px]">
+          <div v-for="bar in bars" :key="bar.label" class="flex items-center justify-between gap-3 py-1">
+            <div class="flex items-center gap-2.5">
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" :style="`background: ${bar.color};`" />
               <span style="color: var(--tb-text-secondary);">{{ bar.label }}</span>
-              <span class="font-mono tabular-nums">{{ bar.count }} ({{ bar.pct }}%)</span>
             </div>
-            <div class="h-2 rounded-full overflow-hidden" style="background: var(--tb-subtle);">
-              <div class="h-full rounded-full transition-all duration-300" :style="`width: ${bar.pct}%; background: ${bar.color};`" />
+            <div class="font-mono tabular-nums text-[13px]">
+              <span class="font-semibold">{{ bar.count }}</span>
+              <span class="ml-1.5 text-xs" style="color: var(--tb-text-muted);">{{ bar.pct }}%</span>
             </div>
           </div>
         </div>
-        <div class="pt-3 border-t flex items-center justify-between text-xs" style="border-color: var(--tb-border); color: var(--tb-text-muted);">
-          <span>团队成员</span>
-          <span class="font-mono tabular-nums" style="color: var(--tb-text);">{{ stats.total_members }} 人</span>
+
+        <div class="mt-auto pt-4 border-t flex items-center justify-between text-[13px]" style="border-color: var(--tb-border);">
+          <div class="flex items-center gap-2" style="color: var(--tb-text-muted);">
+            <Users class="w-4 h-4" />
+            <span>团队成员</span>
+          </div>
+          <span class="font-mono font-semibold tabular-nums">{{ stats.total_members }} 人</span>
         </div>
       </div>
     </section>
 
-    <!-- Quick Launch Templates -->
-    <section class="space-y-2.5">
-      <h3 class="text-sm font-semibold">快捷发起流程</h3>
-      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+    <!-- Quick Launch Flow Grid (comfortable 2x3 / 3x2 cards with tinted icons) -->
+    <section class="space-y-3.5">
+      <div class="flex items-center justify-between">
+        <h3 class="text-[15px] font-semibold">快捷发起流程</h3>
+        <span class="text-xs" style="color: var(--tb-text-muted);">选择模板一键发起申请</span>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
         <router-link
-          v-for="tpl in templates"
+          v-for="(tpl, idx) in templates"
           :key="tpl.id"
           :to="`/flows?template=${tpl.id}`"
-          class="tb-card p-3 hover:border-[var(--tb-accent)] transition-colors space-y-1"
+          class="tb-card p-4 sm:p-5 flex items-start gap-3.5 hover:-translate-y-[1px] hover:border-[var(--tb-accent)] transition-all"
         >
-          <div class="text-xs font-medium truncate">{{ tpl.name }}</div>
-          <div class="text-[11px] line-clamp-1" style="color: var(--tb-text-muted);">{{ tpl.description }}</div>
+          <div
+            class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+            :style="tplPalette(idx)"
+          >
+            <component :is="tplIcon(tpl.name)" class="w-[18px] h-[18px]" />
+          </div>
+          <div class="min-w-0 space-y-1">
+            <div class="text-[14px] font-semibold truncate">{{ tpl.name }}</div>
+            <div class="text-xs leading-relaxed line-clamp-2" style="color: var(--tb-text-muted);">{{ tpl.description }}</div>
+          </div>
         </router-link>
       </div>
     </section>
@@ -101,7 +156,10 @@
 
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
-import { Plus, ArrowRight, Clock, KanbanSquare, CheckCircle2, AlertTriangle } from 'lucide-vue-next'
+import {
+  Plus, ArrowRight, Clock, KanbanSquare, CheckCircle2, AlertTriangle,
+  GitPullRequestArrow, Users, Calendar, Wallet, FileText, Package, ClipboardList,
+} from 'lucide-vue-next'
 import { apiFetch } from '../api/http'
 import { useAuth } from '../stores/auth'
 
@@ -114,16 +172,28 @@ const stats = ref({
 const todos = ref([])
 const templates = ref([])
 
+const greeting = computed(() => {
+  const h = new Date().getHours()
+  if (h < 12) return '早上好'
+  if (h < 18) return '下午好'
+  return '晚上好'
+})
+const todayLabel = computed(() => {
+  const d = new Date()
+  const days = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+  return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${days[d.getDay()]}`
+})
+
 const completionRate = computed(() => {
   if (!stats.value.total_tasks) return 0
   return Math.round((stats.value.done_tasks / stats.value.total_tasks) * 100)
 })
 
 const kpiCards = computed(() => [
-  { label: '待我审批', value: stats.value.todo_flows, hint: `全站待审 ${stats.value.pending_flows} 项`, icon: Clock, accent: stats.value.todo_flows ? 'var(--tb-warning)' : '' },
-  { label: '进行中任务', value: stats.value.doing_tasks, hint: `全部任务 ${stats.value.total_tasks} 项`, icon: KanbanSquare },
-  { label: '已完成率', value: `${completionRate.value}%`, hint: `已完成 ${stats.value.done_tasks} 项`, icon: CheckCircle2, accent: 'var(--tb-success)' },
-  { label: '已逾期', value: stats.value.overdue_tasks, hint: stats.value.overdue_tasks ? '建议优先推进' : '节奏良好', icon: AlertTriangle, accent: stats.value.overdue_tasks ? 'var(--tb-danger)' : '' },
+  { label: '待我审批', value: stats.value.todo_flows, hint: `全站待审 ${stats.value.pending_flows} 项`, icon: Clock, softBg: 'var(--tb-warning-soft)', color: 'var(--tb-warning)' },
+  { label: '进行中任务', value: stats.value.doing_tasks, hint: `全部任务 ${stats.value.total_tasks} 项`, icon: KanbanSquare, softBg: 'var(--tb-info-soft)', color: 'var(--tb-info)' },
+  { label: '已完成率', value: `${completionRate.value}%`, hint: `已完成 ${stats.value.done_tasks} 项`, icon: CheckCircle2, softBg: 'var(--tb-success-soft)', color: 'var(--tb-success)' },
+  { label: '已逾期', value: stats.value.overdue_tasks, hint: stats.value.overdue_tasks ? '建议优先处理' : '当前节奏良好', icon: AlertTriangle, softBg: stats.value.overdue_tasks ? 'var(--tb-danger-soft)' : 'var(--tb-subtle)', color: stats.value.overdue_tasks ? 'var(--tb-danger)' : 'var(--tb-text-muted)' },
 ])
 
 const bars = computed(() => {
@@ -134,6 +204,28 @@ const bars = computed(() => {
     { label: '已完成', count: stats.value.done_tasks, pct: Math.round((stats.value.done_tasks / total) * 100), color: 'var(--tb-success)' },
   ]
 })
+
+function tplIcon(name) {
+  if (name.includes('任务')) return ClipboardList
+  if (name.includes('活动')) return Calendar
+  if (name.includes('预算')) return Wallet
+  if (name.includes('请假')) return Clock
+  if (name.includes('周报')) return FileText
+  if (name.includes('物资')) return Package
+  return GitPullRequestArrow
+}
+
+function tplPalette(idx) {
+  const palettes = [
+    'background: var(--tb-accent-soft); color: var(--tb-accent-text);',
+    'background: var(--tb-info-soft); color: var(--tb-info);',
+    'background: var(--tb-warning-soft); color: var(--tb-warning);',
+    'background: var(--tb-success-soft); color: var(--tb-success);',
+    'background: var(--tb-danger-soft); color: var(--tb-danger);',
+    'background: var(--tb-subtle); color: var(--tb-text-secondary);',
+  ]
+  return palettes[idx % palettes.length]
+}
 
 async function load() {
   if (!user.value || user.value.must_change_password) {

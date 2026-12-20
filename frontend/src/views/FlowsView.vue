@@ -22,48 +22,64 @@
       </button>
     </div>
 
-    <!-- Instance List -->
-    <div class="tb-card overflow-hidden">
-      <div class="overflow-x-auto">
-        <table class="w-full text-xs text-left">
-          <thead class="border-b" style="background: var(--tb-subtle); border-color: var(--tb-border); color: var(--tb-text-muted);">
-            <tr>
-              <th class="px-4 py-2.5 font-medium">编号</th>
-              <th class="px-4 py-2.5 font-medium">流程标题</th>
-              <th class="px-4 py-2.5 font-medium">类型</th>
-              <th class="px-4 py-2.5 font-medium">发起人</th>
-              <th class="px-4 py-2.5 font-medium">审批人</th>
-              <th class="px-4 py-2.5 font-medium">状态</th>
-              <th class="px-4 py-2.5 font-medium">进度</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y" style="border-color: var(--tb-border);">
-            <tr v-if="loading">
-              <td colspan="7" class="px-4 py-10 text-center" style="color: var(--tb-text-muted);">加载中…</td>
-            </tr>
-            <tr v-else-if="instances.length === 0">
-              <td colspan="7" class="px-4 py-10 text-center" style="color: var(--tb-text-muted);">该分类下暂无流程记录</td>
-            </tr>
-            <tr
-              v-for="item in instances"
-              :key="item.id"
-              class="cursor-pointer hover:bg-[var(--tb-subtle)] transition-colors"
-              @click="openDetail(item.id)"
-            >
-              <td class="px-4 py-2.5 font-mono" style="color: var(--tb-text-muted);">FL-{{ item.id }}</td>
-              <td class="px-4 py-2.5 font-medium">{{ item.title }}</td>
-              <td class="px-4 py-2.5" style="color: var(--tb-text-secondary);">{{ item.template_name }}</td>
-              <td class="px-4 py-2.5">{{ item.applicant_name || '-' }}</td>
-              <td class="px-4 py-2.5">{{ item.assignee_name || '-' }}</td>
-              <td class="px-4 py-2.5">
-                <span class="px-2 py-0.5 rounded-full font-medium" :style="statusStyle(item.status)">{{ statusLabel(item.status) }}</span>
-              </td>
-              <td class="px-4 py-2.5 font-mono tabular-nums">{{ item.progress ?? 0 }}%</td>
-            </tr>
-          </tbody>
-        </table>
+    <!-- Instance List (stacked cards on mobile, spacious table on desktop) -->
+    <div v-if="loading" class="tb-card py-12 text-center text-[13px]" style="color: var(--tb-text-muted);">加载中…</div>
+    <div v-else-if="instances.length === 0" class="tb-card py-12 text-center text-[13px]" style="color: var(--tb-text-muted);">该分类下暂无流程记录</div>
+    <template v-else>
+      <div class="md:hidden space-y-3">
+        <article
+          v-for="item in instances"
+          :key="item.id"
+          class="tb-card p-4 space-y-2.5 cursor-pointer"
+          @click="openDetail(item.id)"
+        >
+          <div class="flex items-center justify-between gap-2 text-xs">
+            <span class="font-mono" style="color: var(--tb-text-muted);">FL-{{ item.id }} · {{ item.template_name }}</span>
+            <span class="px-2 py-0.5 rounded-full font-medium" :style="statusStyle(item.status)">{{ statusLabel(item.status) }}</span>
+          </div>
+          <div class="text-[14px] font-semibold">{{ item.title }}</div>
+          <div class="flex items-center justify-between text-xs" style="color: var(--tb-text-muted);">
+            <span>{{ item.applicant_name || '-' }} → {{ item.assignee_name || '-' }}</span>
+            <span class="font-mono tabular-nums">{{ item.progress ?? 0 }}%</span>
+          </div>
+        </article>
       </div>
-    </div>
+      <div class="hidden md:block tb-card overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-[13px] text-left">
+            <thead class="border-b" style="background: var(--tb-subtle); border-color: var(--tb-border); color: var(--tb-text-muted);">
+              <tr>
+                <th class="px-5 py-3 font-medium">编号</th>
+                <th class="px-5 py-3 font-medium">流程标题</th>
+                <th class="px-5 py-3 font-medium">类型</th>
+                <th class="px-5 py-3 font-medium">发起人</th>
+                <th class="px-5 py-3 font-medium">审批人</th>
+                <th class="px-5 py-3 font-medium">状态</th>
+                <th class="px-5 py-3 font-medium">进度</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y" style="border-color: var(--tb-border);">
+              <tr
+                v-for="item in instances"
+                :key="item.id"
+                class="cursor-pointer hover:bg-[var(--tb-subtle)] transition-colors"
+                @click="openDetail(item.id)"
+              >
+                <td class="px-5 py-3.5 font-mono text-xs" style="color: var(--tb-text-muted);">FL-{{ item.id }}</td>
+                <td class="px-5 py-3.5 font-medium">{{ item.title }}</td>
+                <td class="px-5 py-3.5" style="color: var(--tb-text-secondary);">{{ item.template_name }}</td>
+                <td class="px-5 py-3.5">{{ item.applicant_name || '-' }}</td>
+                <td class="px-5 py-3.5">{{ item.assignee_name || '-' }}</td>
+                <td class="px-5 py-3.5">
+                  <span class="text-xs px-2.5 py-0.5 rounded-full font-medium" :style="statusStyle(item.status)">{{ statusLabel(item.status) }}</span>
+                </td>
+                <td class="px-5 py-3.5 font-mono tabular-nums text-xs">{{ item.progress ?? 0 }}%</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </template>
 
     <!-- Launch Flow Slide Drawer -->
     <SlideDrawer

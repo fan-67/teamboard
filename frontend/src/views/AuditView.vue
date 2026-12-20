@@ -19,40 +19,48 @@
         </div>
       </div>
 
-      <div class="tb-card overflow-hidden">
-        <div class="overflow-x-auto">
-          <table class="w-full text-xs text-left">
-            <thead class="border-b" style="background: var(--tb-subtle); border-color: var(--tb-border); color: var(--tb-text-muted);">
-              <tr>
-                <th class="px-4 py-2.5 font-medium">时间 (UTC)</th>
-                <th class="px-4 py-2.5 font-medium">操作人</th>
-                <th class="px-4 py-2.5 font-medium">动作</th>
-                <th class="px-4 py-2.5 font-medium">对象</th>
-                <th class="px-4 py-2.5 font-medium">详情</th>
-                <th class="px-4 py-2.5 font-medium">来源 IP</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y" style="border-color: var(--tb-border);">
-              <tr v-if="loading">
-                <td colspan="6" class="px-4 py-8 text-center" style="color: var(--tb-text-muted);">加载中…</td>
-              </tr>
-              <tr v-else-if="filtered.length === 0">
-                <td colspan="6" class="px-4 py-8 text-center" style="color: var(--tb-text-muted);">暂无匹配的审计记录</td>
-              </tr>
-              <tr v-for="row in filtered" :key="row.id" class="hover:bg-[var(--tb-subtle)] transition-colors">
-                <td class="px-4 py-2.5 font-mono tabular-nums whitespace-nowrap" style="color: var(--tb-text-muted);">{{ fmtTime(row.created_at) }}</td>
-                <td class="px-4 py-2.5 font-medium whitespace-nowrap">{{ row.actor_name || '-' }}</td>
-                <td class="px-4 py-2.5 whitespace-nowrap">
-                  <span class="font-mono px-1.5 py-0.5 rounded" style="background: var(--tb-accent-soft); color: var(--tb-accent-text);">{{ row.action }}</span>
-                </td>
-                <td class="px-4 py-2.5 font-mono whitespace-nowrap" style="color: var(--tb-text-secondary);">{{ row.target_type }}#{{ row.target_id }}</td>
-                <td class="px-4 py-2.5 max-w-xs truncate" style="color: var(--tb-text-secondary);">{{ row.detail || '-' }}</td>
-                <td class="px-4 py-2.5 font-mono whitespace-nowrap" style="color: var(--tb-text-muted);">{{ row.ip || '-' }}</td>
-              </tr>
-            </tbody>
-          </table>
+      <div v-if="loading" class="tb-card py-12 text-center text-[13px]" style="color: var(--tb-text-muted);">加载中…</div>
+      <div v-else-if="filtered.length === 0" class="tb-card py-12 text-center text-[13px]" style="color: var(--tb-text-muted);">暂无匹配的审计记录</div>
+      <template v-else>
+        <div class="md:hidden space-y-2.5">
+          <article v-for="row in filtered" :key="row.id" class="tb-card p-4 space-y-1.5 text-xs">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-mono px-2 py-0.5 rounded-md font-medium" style="background: var(--tb-accent-soft); color: var(--tb-accent-text);">{{ row.action }}</span>
+              <span class="font-mono tabular-nums" style="color: var(--tb-text-muted);">{{ fmtTime(row.created_at) }}</span>
+            </div>
+            <div class="font-medium">{{ row.actor_name || '-' }} <span class="font-mono font-normal" style="color: var(--tb-text-muted);">→ {{ row.target_type }}#{{ row.target_id }}</span></div>
+            <div v-if="row.detail" class="truncate" style="color: var(--tb-text-secondary);">{{ row.detail }}</div>
+          </article>
         </div>
-      </div>
+        <div class="hidden md:block tb-card overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-[13px] text-left">
+              <thead class="border-b" style="background: var(--tb-subtle); border-color: var(--tb-border); color: var(--tb-text-muted);">
+                <tr>
+                  <th class="px-5 py-3 font-medium">时间 (UTC)</th>
+                  <th class="px-5 py-3 font-medium">操作人</th>
+                  <th class="px-5 py-3 font-medium">动作</th>
+                  <th class="px-5 py-3 font-medium">对象</th>
+                  <th class="px-5 py-3 font-medium">详情</th>
+                  <th class="px-5 py-3 font-medium">来源 IP</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y" style="border-color: var(--tb-border);">
+                <tr v-for="row in filtered" :key="row.id" class="hover:bg-[var(--tb-subtle)] transition-colors">
+                  <td class="px-5 py-3.5 font-mono text-xs tabular-nums whitespace-nowrap" style="color: var(--tb-text-muted);">{{ fmtTime(row.created_at) }}</td>
+                  <td class="px-5 py-3.5 font-medium whitespace-nowrap">{{ row.actor_name || '-' }}</td>
+                  <td class="px-5 py-3.5 whitespace-nowrap">
+                    <span class="font-mono text-xs px-2 py-0.5 rounded-md" style="background: var(--tb-accent-soft); color: var(--tb-accent-text);">{{ row.action }}</span>
+                  </td>
+                  <td class="px-5 py-3.5 font-mono text-xs whitespace-nowrap" style="color: var(--tb-text-secondary);">{{ row.target_type }}#{{ row.target_id }}</td>
+                  <td class="px-5 py-3.5 max-w-xs truncate" style="color: var(--tb-text-secondary);">{{ row.detail || '-' }}</td>
+                  <td class="px-5 py-3.5 font-mono text-xs whitespace-nowrap" style="color: var(--tb-text-muted);">{{ row.ip || '-' }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </template>
     </template>
   </div>
 </template>
