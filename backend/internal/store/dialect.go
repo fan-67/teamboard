@@ -19,8 +19,8 @@ type Dialect interface {
 
 type sqliteDialect struct{}
 
-func (sqliteDialect) Name() string               { return "sqlite" }
-func (sqliteDialect) Rebind(q string) string     { return q }
+func (sqliteDialect) Name() string                          { return "sqlite" }
+func (sqliteDialect) Rebind(q string) string                { return q }
 func (sqliteDialect) InsertIDQuery(q string) (string, bool) { return q, false }
 func (sqliteDialect) IsUniqueViolation(err error) bool {
 	if err == nil {

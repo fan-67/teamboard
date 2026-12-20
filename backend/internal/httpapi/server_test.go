@@ -165,7 +165,9 @@ func TestDriversRegisteredAndSecurityFlow(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create flow failed: %d %s", rec.Code, rec.Body.String())
 	}
-	var fResp struct{ ID int64 `json:"id"` }
+	var fResp struct {
+		ID int64 `json:"id"`
+	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &fResp)
 
 	// 6. Member login (must_change_password=true) -> blocked from tasks until changed

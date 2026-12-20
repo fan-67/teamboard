@@ -1,0 +1,219 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secret-scan:
+    name: Secret & Hygiene Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Gitleaks secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
+
+      - name: Forbid tracked env, db, and key files
+        run: |
+          BAD=$(git ls-files | grep -E '(^|/)\.env$|\.db$|\.db-wal$|\.db-shm$|\.pem$|\.key$|id_rsa' || true)
+          if [ -n "$BAD" ]; then
+            echo "::error::Forbidden sensitive/runtime files tracked in git:"
+            echo "$BAD"
+            exit 1
+          fi
+
+  frontend:
+    name: Frontend Build & Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm --prefix frontend ci --no-audit --no-fund
+
+      - name: Audit production dependencies
+        run: npm --prefix frontend audit --omit=dev --audit-level=high
+
+      - name: Build production bundle
+        run: npm --prefix frontend run build
+
+      - name: Upload built frontend
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: backend/internal/web/dist
+          retention-days: 1
+
+  backend:
+    name: Go Vet, Race Test, Vuln & Perf
+    runs-on: ubuntu-latest
+    needs: frontend
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: backend/internal/web/dist
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Check formatting
+        run: |
+          UNFMT=$(gofmt -l .)
+          if [ -n "$UNFMT" ]; then
+            echo "::error::Files need gofmt:"
+            echo "$UNFMT"
+            exit 1
+          fi
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Run race tests
+        run: go test -race -count=1 -v ./...
+
+      - name: Performance regression gate
+        env:
+          PERF_MIN_QPS: "1500"
+          PERF_MAX_P95_MS: "25"
+        run: |
+          OUT=$(go test -run TestConcurrentMixedLoad -count=1 -v ./internal/httpapi)
+          echo "$OUT"
+          LINE=$(echo "$OUT" | grep "GO_STRESS:" | tail -n 1)
+          echo "### Performance Regression Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          echo "$LINE" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          python3 - "$LINE" <<'PY'
+          import os, re, sys
+          line = sys.argv[1]
+          mq = re.search(r"qps=([0-9.]+)", line)
+          mp = re.search(r"p95=([0-9.]+)(ns|µs|us|ms|s)", line)
+          if not mq or not mp:
+              sys.exit(f"Failed to parse GO_STRESS line: {line}")
+          qps = float(mq.group(1))
+          val = float(mp.group(1))
+          unit = mp.group(2)
+          scale = {"ns": 1e-6, "µs": 1e-3, "us": 1e-3, "ms": 1.0, "s": 1000.0}[unit]
+          p95_ms = val * scale
+          min_qps = float(os.environ["PERF_MIN_QPS"])
+          max_p95 = float(os.environ["PERF_MAX_P95_MS"])
+          print(f"Parsed QPS={qps:.1f} (min {min_qps}), p95={p95_ms:.2f}ms (max {max_p95}ms)")
+          if qps < min_qps:
+              sys.exit(f"QPS regression: {qps:.1f} < {min_qps}")
+          if p95_ms > max_p95:
+              sys.exit(f"p95 latency regression: {p95_ms:.2f}ms > {max_p95}ms")
+          PY
+
+      - name: Run govulncheck
+        uses: golang/govulncheck-action@v1
+        with:
+          work-dir: backend
+          go-version-file: backend/go.mod
+
+  postgres-smoke:
+    name: PostgreSQL Smoke Test
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: teamboard
+          POSTGRES_USER: teamboard
+          POSTGRES_PASSWORD: ci-test-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U teamboard"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Run PostgreSQL integration test
+        env:
+          TEST_DATABASE_URL: postgres://teamboard:ci-test-password@127.0.0.1:5432/teamboard?sslmode=disable
+        run: go test -run TestPostgresSmoke -count=1 -v ./internal/httpapi
+
+  build:
+    name: Cross-Platform Build Check
+    runs-on: ubuntu-latest
+    needs: [frontend, backend]
+    strategy:
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+            ext: ""
+          - goos: windows
+            goarch: amd64
+            ext: ".exe"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: backend/internal/web/dist
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
+        working-directory: backend
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: go build -trimpath -ldflags="-s -w" -o "bin/teamboard-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}" ./cmd/server
+
+  docker:
+    name: Docker Build Check
+    runs-on: ubuntu-latest
+    needs: [frontend, backend]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          push: false
+          tags: teamboard:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

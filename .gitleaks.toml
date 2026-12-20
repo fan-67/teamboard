@@ -1,0 +1,20 @@
+title = "TeamBoard gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "teamboard-postgres-dsn-password"
+description = "Hardcoded PostgreSQL URL with real-looking password"
+regex = '''postgres(?:ql)?://[^:\s/]+:(?!password@|change-me@|your_password@|\$\{)[^@\s]{6,}@'''
+tags = ["secret", "database"]
+
+[allowlist]
+description = "Allow test fixtures, placeholders, and example templates"
+paths = [
+  '''\.env\.example$''',
+  '''deploy/''',
+  '''backend/internal/httpapi/server_test\.go$''',
+  '''backend/internal/httpapi/postgres_test\.go$''',
+  '''README\.md$''',
+]

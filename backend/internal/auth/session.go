@@ -15,8 +15,8 @@ import (
 )
 
 const (
-	SessionCookieName    = "tb_session"
-	lastSeenThrottle     = 5 * time.Minute
+	SessionCookieName = "tb_session"
+	lastSeenThrottle  = 5 * time.Minute
 )
 
 type ctxKey string

@@ -226,14 +226,14 @@ type AuditLog struct {
 }
 
 type DashboardStats struct {
-	TodoFlows     int `json:"todo_flows"`
-	TotalTasks    int `json:"total_tasks"`
-	TodoTasks     int `json:"todo_tasks"`
-	DoingTasks    int `json:"doing_tasks"`
-	DoneTasks     int `json:"done_tasks"`
-	OverdueTasks  int `json:"overdue_tasks"`
-	TotalMembers  int `json:"total_members"`
-	PendingFlows  int `json:"pending_flows"`
+	TodoFlows    int `json:"todo_flows"`
+	TotalTasks   int `json:"total_tasks"`
+	TodoTasks    int `json:"todo_tasks"`
+	DoingTasks   int `json:"doing_tasks"`
+	DoneTasks    int `json:"done_tasks"`
+	OverdueTasks int `json:"overdue_tasks"`
+	TotalMembers int `json:"total_members"`
+	PendingFlows int `json:"pending_flows"`
 }
 
 // Store is the database-agnostic persistence seam for TeamBoard.
