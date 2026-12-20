@@ -1,285 +1,101 @@
 <template>
-  <div class="yc-personal">
-    <!-- User Profile Card -->
-    <section class="yc-card">
-      <div class="yc-card-header">
-        <h2 class="yc-card-title">个人资料</h2>
-        <span v-if="user?.is_admin" class="yc-badge yc-badge-info">系统管理员</span>
-      </div>
-      <div class="yc-card-body">
-        <div class="yc-profile-hero">
-          <div class="yc-profile-avatar">{{ avatarText }}</div>
-          <div class="yc-profile-summary">
-            <div class="yc-profile-name-row">
-              <h3 class="yc-profile-name">{{ user?.name || '未设置姓名' }}</h3>
-              <span class="yc-badge yc-badge-neutral">{{ user?.role || '成员' }}</span>
-            </div>
-            <p class="yc-profile-sub">
-              {{ user?.team_role || '团队成员' }} · 账号 {{ user?.username || '-' }}
-            </p>
-          </div>
+  <div class="max-w-2xl space-y-5">
+    <div class="tb-card p-5 space-y-4">
+      <div class="flex items-center gap-3.5">
+        <div
+          class="w-12 h-12 rounded-full flex items-center justify-center text-base font-semibold text-white shrink-0"
+          style="background: var(--tb-accent);"
+        >{{ (user?.initials || user?.name || 'U').slice(0, 2) }}</div>
+        <div>
+          <div class="text-base font-semibold">{{ user?.name }}</div>
+          <div class="text-xs mt-0.5" style="color: var(--tb-text-muted);">{{ user?.username }} · {{ user?.role }}</div>
         </div>
-
-        <dl class="yc-profile-grid">
-          <div v-for="field in profileFields" :key="field.label" class="yc-profile-field">
-            <dt class="yc-field-label">{{ field.label }}</dt>
-            <dd class="yc-field-value">{{ field.value || '未填写' }}</dd>
-          </div>
-        </dl>
       </div>
-    </section>
 
-    <!-- Self-service Change Password Card -->
-    <section class="yc-card">
-      <div class="yc-card-header">
-        <h2 class="yc-card-title">修改登录密码</h2>
-        <span class="yc-pwd-hint">建议定期更新密码以保障账号安全</span>
+      <dl class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t text-xs" style="border-color: var(--tb-border);">
+        <div v-for="[label, val] in profileRows" :key="label" class="p-2.5 rounded-lg" style="background: var(--tb-subtle);">
+          <dt style="color: var(--tb-text-muted);">{{ label }}</dt>
+          <dd class="font-medium mt-0.5">{{ val || '-' }}</dd>
+        </div>
+      </dl>
+    </div>
+
+    <div class="tb-card p-5 space-y-3">
+      <div class="text-sm font-semibold">外观主题</div>
+      <div class="grid grid-cols-3 gap-2">
+        <button
+          v-for="opt in themeOpts"
+          :key="opt.value"
+          type="button"
+          class="px-3 py-2 rounded-lg border text-xs font-medium cursor-pointer transition-colors"
+          :style="preference === opt.value
+            ? 'background: var(--tb-accent-soft); border-color: var(--tb-accent); color: var(--tb-accent-text);'
+            : 'background: var(--tb-surface); border-color: var(--tb-border); color: var(--tb-text-secondary);'"
+          @click="setTheme(opt.value)"
+        >{{ opt.label }}</button>
       </div>
-      <div class="yc-card-body">
-        <form class="yc-pwd-form" @submit.prevent="handleSubmit">
-          <div v-if="formError" class="yc-alert yc-alert-error" role="alert">
-            {{ formError }}
-          </div>
-          <div v-if="formSuccess" class="yc-alert yc-alert-success" role="status">
-            {{ formSuccess }}
-          </div>
+    </div>
 
-          <div class="yc-form-group">
-            <label class="yc-label" for="personal-old-pwd">原密码</label>
-            <input
-              id="personal-old-pwd"
-              v-model="form.oldPassword"
-              type="password"
-              class="yc-input"
-              autocomplete="current-password"
-              placeholder="请输入当前密码"
-              :disabled="submitting"
-              required
-            />
-          </div>
-
-          <div class="yc-form-group">
-            <label class="yc-label" for="personal-new-pwd">新密码</label>
-            <input
-              id="personal-new-pwd"
-              v-model="form.newPassword"
-              type="password"
-              class="yc-input"
-              autocomplete="new-password"
-              placeholder="至少 6 位，且不能与原密码或初始密码相同"
-              :disabled="submitting"
-              required
-            />
-          </div>
-
-          <div class="yc-form-group">
-            <label class="yc-label" for="personal-confirm-pwd">确认新密码</label>
-            <input
-              id="personal-confirm-pwd"
-              v-model="form.confirmPassword"
-              type="password"
-              class="yc-input"
-              autocomplete="new-password"
-              placeholder="请再次输入新密码"
-              :disabled="submitting"
-              required
-            />
-          </div>
-
-          <div class="yc-pwd-actions">
-            <button
-              type="submit"
-              class="yc-btn yc-btn-primary"
-              :disabled="submitting"
-            >
-              {{ submitting ? '提交中...' : '保存新密码' }}
-            </button>
-          </div>
-        </form>
+    <form class="tb-card p-5 space-y-3.5" @submit.prevent="onChangePwd">
+      <div class="text-sm font-semibold">修改密码</div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="space-y-1">
+          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">当前密码</label>
+          <input v-model="oldPwd" type="password" class="tb-input" required />
+        </div>
+        <div class="space-y-1">
+          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">新密码（至少 6 位）</label>
+          <input v-model="newPwd" type="password" class="tb-input" minlength="6" required />
+        </div>
       </div>
-    </section>
+      <p v-if="err" class="text-xs px-2.5 py-1.5 rounded-md" style="background: var(--tb-danger-soft); color: var(--tb-danger);">{{ err }}</p>
+      <div class="flex justify-end">
+        <button type="submit" class="tb-btn-primary" :disabled="saving">{{ saving ? '保存中…' : '更新密码' }}</button>
+      </div>
+    </form>
   </div>
 </template>
 
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { ref, computed } from 'vue'
 import { useAuth } from '../stores/auth'
+import { useTheme } from '../stores/theme'
 
 const { user, changePassword, showToast } = useAuth()
+const { preference, setTheme } = useTheme()
 
-const submitting = ref(false)
-const formError = ref('')
-const formSuccess = ref('')
+const oldPwd = ref('')
+const newPwd = ref('')
+const err = ref('')
+const saving = ref(false)
 
-const form = reactive({
-  oldPassword: '',
-  newPassword: '',
-  confirmPassword: '',
-})
+const themeOpts = [
+  { value: 'system', label: '跟随系统' },
+  { value: 'light', label: '亮色模式' },
+  { value: 'dark', label: '暗色模式' },
+]
 
-const avatarText = computed(() => {
-  const u = user.value
-  if (!u) return 'U'
-  if (u.initials) return u.initials
-  if (u.name) return u.name.slice(0, 1)
-  if (u.username) return u.username.slice(0, 1).toUpperCase()
-  return 'U'
-})
+const profileRows = computed(() => [
+  ['账号', user.value?.username],
+  ['角色', user.value?.role],
+  ['团队职能', user.value?.team_role],
+  ['所属学院/部门', user.value?.college],
+  ['学号/工号', user.value?.student_id],
+  ['加入日期', user.value?.joined_at],
+])
 
-const profileFields = computed(() => {
-  const u = user.value || {}
-  return [
-    { label: '姓名', value: u.name },
-    { label: '账号', value: u.username },
-    { label: '系统角色', value: u.role },
-    { label: '团队分工', value: u.team_role },
-    { label: '学院', value: u.college },
-    { label: '学号', value: u.student_id },
-    { label: '加入时间', value: u.joined_at },
-  ]
-})
-
-async function handleSubmit() {
-  formError.value = ''
-  formSuccess.value = ''
-
-  const { oldPassword, newPassword, confirmPassword } = form
-  if (!oldPassword || !newPassword || !confirmPassword) {
-    formError.value = '请完整填写原密码与新密码'
-    return
-  }
-  if (newPassword.length < 6) {
-    formError.value = '新密码长度不能少于 6 位'
-    return
-  }
-  if (newPassword === oldPassword) {
-    formError.value = '新密码不能与原密码相同'
-    return
-  }
-  if (newPassword !== confirmPassword) {
-    formError.value = '两次输入的新密码不一致'
-    return
-  }
-
-  submitting.value = true
+async function onChangePwd() {
+  err.value = ''
+  saving.value = true
   try {
-    const res = await changePassword(oldPassword, newPassword)
-    form.oldPassword = ''
-    form.newPassword = ''
-    form.confirmPassword = ''
-    const msg = res?.message || '密码修改成功'
-    formSuccess.value = msg
-    showToast(msg, 'success')
-  } catch (err) {
-    formError.value = err?.message || '密码修改失败，请重试'
+    await changePassword(oldPwd.value, newPwd.value)
+    oldPwd.value = ''
+    newPwd.value = ''
+    showToast('密码已更新', 'success')
+  } catch (e) {
+    err.value = e.message || '修改失败'
   } finally {
-    submitting.value = false
+    saving.value = false
   }
 }
 </script>
-
-<style scoped>
-.yc-personal {
-  display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-  gap: 20px;
-  align-items: start;
-}
-
-.yc-profile-hero {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding-bottom: 20px;
-  margin-bottom: 20px;
-  border-bottom: 1px solid var(--yc-border);
-}
-
-.yc-profile-avatar {
-  width: 60px;
-  height: 60px;
-  border-radius: 16px;
-  background: linear-gradient(135deg, var(--yc-primary) 0%, var(--yc-accent) 100%);
-  color: #ffffff;
-  font-size: 22px;
-  font-weight: 700;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-}
-
-.yc-profile-name-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.yc-profile-name {
-  font-size: 19px;
-  font-weight: 700;
-  color: var(--yc-primary);
-}
-
-.yc-profile-sub {
-  margin-top: 4px;
-  font-size: 13px;
-  color: var(--yc-text-muted);
-}
-
-.yc-profile-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  margin: 0;
-}
-
-.yc-profile-field {
-  padding: 12px 14px;
-  border-radius: var(--yc-radius-sm);
-  background: var(--yc-surface-subtle);
-  border: 1px solid var(--yc-border);
-}
-
-.yc-field-label {
-  font-size: 12px;
-  color: var(--yc-text-muted);
-}
-
-.yc-field-value {
-  margin: 4px 0 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--yc-text);
-  word-break: break-word;
-}
-
-.yc-pwd-hint {
-  font-size: 12px;
-  color: var(--yc-text-muted);
-}
-
-.yc-pwd-form {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.yc-pwd-actions {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 4px;
-}
-
-@media (max-width: 960px) {
-  .yc-personal {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 520px) {
-  .yc-profile-grid {
-    grid-template-columns: 1fr;
-  }
-}
-</style>

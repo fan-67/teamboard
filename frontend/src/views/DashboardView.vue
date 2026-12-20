@@ -1,638 +1,164 @@
 <template>
-  <div class="yc-dashboard">
-    <!-- Welcome Banner -->
-    <section class="yc-welcome yc-card">
-      <div class="yc-welcome-info">
-        <div class="yc-welcome-greeting">
-          <h2>{{ greetingText }}，{{ user?.name || user?.username || '成员' }}</h2>
-          <span class="yc-badge yc-badge-info">{{ user?.team_role || user?.role || '团队成员' }}</span>
-        </div>
-        <p class="yc-welcome-date">
-          今天是 {{ formattedToday }} · 欢迎回到云创团队智慧调度系统
-        </p>
+  <div class="space-y-6">
+    <!-- Welcome Row -->
+    <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+      <div>
+        <h2 class="text-lg font-semibold tracking-tight">你好，{{ user?.name || '成员' }}</h2>
+        <p class="text-xs mt-1" style="color: var(--tb-text-muted);">这里汇总了你的待办审批、团队任务进度与快捷入口。</p>
       </div>
-      <div class="yc-welcome-actions">
-        <RouterLink to="/tasks" class="yc-btn yc-btn-secondary">查看任务看板</RouterLink>
-        <RouterLink to="/flows" class="yc-btn yc-btn-primary">进入流程中心</RouterLink>
+      <div class="flex items-center gap-2">
+        <router-link to="/tasks?create=1" class="tb-btn-primary">
+          <Plus class="w-3.5 h-3.5" />新建任务
+        </router-link>
+        <router-link to="/flows" class="tb-btn-ghost">发起流程</router-link>
       </div>
-    </section>
-
-    <div v-if="loadError" class="yc-alert yc-alert-error">
-      {{ loadError }}
     </div>
 
-    <!-- 4 Summary Stat Cards -->
-    <section class="yc-stats-grid" aria-label="核心数据概览">
-      <div class="yc-stat-card yc-card">
-        <div class="yc-stat-top">
-          <span class="yc-stat-label">待我审批</span>
-          <span class="yc-stat-pill yc-pill-amber">流程</span>
+    <!-- KPI Grid -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+      <div v-for="card in kpiCards" :key="card.label" class="tb-card p-4 space-y-2">
+        <div class="flex items-center justify-between text-xs" style="color: var(--tb-text-muted);">
+          <span>{{ card.label }}</span>
+          <component :is="card.icon" class="w-4 h-4 opacity-70" />
         </div>
-        <div class="yc-stat-value">{{ loading ? '—' : todos.length }}</div>
-        <div class="yc-stat-sub">需要当前账号处理的审批事项</div>
-      </div>
-
-      <div class="yc-stat-card yc-card">
-        <div class="yc-stat-top">
-          <span class="yc-stat-label">进行中任务</span>
-          <span class="yc-stat-pill yc-pill-blue">执行</span>
-        </div>
-        <div class="yc-stat-value">{{ loading ? '—' : doingCount }}</div>
-        <div class="yc-stat-sub">当前正在推进的团队任务</div>
-      </div>
-
-      <div class="yc-stat-card yc-card">
-        <div class="yc-stat-top">
-          <span class="yc-stat-label">全部任务</span>
-          <span class="yc-stat-pill yc-pill-navy">总览</span>
-        </div>
-        <div class="yc-stat-value">{{ loading ? '—' : tasks.length }}</div>
-        <div class="yc-stat-sub">含人工创建与流程流转任务</div>
-      </div>
-
-      <div class="yc-stat-card yc-card">
-        <div class="yc-stat-top">
-          <span class="yc-stat-label">已完成率</span>
-          <span class="yc-stat-pill yc-pill-green">效率</span>
-        </div>
-        <div class="yc-stat-value">{{ loading ? '—' : `${completionRate}%` }}</div>
-        <div class="yc-stat-sub">已完成 {{ doneCount }} / {{ tasks.length }} 项</div>
+        <div class="text-2xl font-semibold tabular-nums tracking-tight">{{ card.value }}</div>
+        <div class="text-[11px]" :style="card.accent ? `color: ${card.accent};` : 'color: var(--tb-text-muted);'">{{ card.hint }}</div>
       </div>
     </section>
 
-    <!-- Quick Launch Flow Templates -->
-    <section class="yc-card">
-      <div class="yc-card-header">
-        <div>
-          <h3 class="yc-card-title">快捷发起流程</h3>
-          <p class="yc-section-desc">选择模板直接跳转流程中心填写并发起审批</p>
+    <!-- Main 2-Column Content -->
+    <section class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <!-- Pending Approvals -->
+      <div class="tb-card p-4 space-y-3 lg:col-span-2">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-semibold">待我审批</h3>
+          <router-link to="/flows" class="text-xs flex items-center gap-0.5 hover:underline" style="color: var(--tb-accent-text);">
+            查看全部 <ArrowRight class="w-3 h-3" />
+          </router-link>
         </div>
-        <RouterLink to="/flows" class="yc-link-more">全部流程 →</RouterLink>
-      </div>
-      <div class="yc-card-body">
-        <div v-if="loading" class="yc-tpl-grid">
-          <div v-for="n in 3" :key="n" class="yc-skeleton yc-tpl-skeleton" />
+        <div v-if="loading" class="py-8 text-center text-xs" style="color: var(--tb-text-muted);">加载中…</div>
+        <div v-else-if="todos.length === 0" class="py-8 text-center text-xs" style="color: var(--tb-text-muted);">
+          当前没有待处理审批，干得漂亮。
         </div>
-        <div v-else-if="templates.length === 0" class="yc-empty">
-          暂无可用的流程模板
-        </div>
-        <div v-else class="yc-tpl-grid">
-          <button
-            v-for="tpl in templates"
-            :key="tpl.id"
-            type="button"
-            class="yc-tpl-card"
-            @click="launchTemplate(tpl.id)"
+        <div v-else class="divide-y" style="border-color: var(--tb-border);">
+          <router-link
+            v-for="item in todos.slice(0, 5)"
+            :key="item.id"
+            :to="`/flows?instance=${item.id}`"
+            class="flex items-center justify-between gap-3 py-2.5 hover:bg-[var(--tb-subtle)] -mx-2 px-2 rounded-lg transition-colors"
           >
-            <div class="yc-tpl-head">
-              <span class="yc-tpl-badge" :class="`is-${tpl.color || 'blue'}`">
-                {{ tpl.name?.slice(0, 1) || '流' }}
-              </span>
-              <span v-if="tpl.estimated_minutes" class="yc-tpl-time">
-                约 {{ tpl.estimated_minutes }} 分钟
-              </span>
+            <div class="min-w-0">
+              <div class="text-sm font-medium truncate">{{ item.title }}</div>
+              <div class="text-xs mt-0.5 truncate" style="color: var(--tb-text-muted);">
+                {{ item.template_name }} · 发起人：{{ item.applicant_name || '-' }}
+              </div>
             </div>
-            <div class="yc-tpl-name">{{ tpl.name }}</div>
-            <div class="yc-tpl-desc">{{ tpl.description || '点击快速发起该流程' }}</div>
-            <div class="yc-tpl-action">立即发起 →</div>
-          </button>
+            <span class="text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0" style="background: var(--tb-warning-soft); color: var(--tb-warning);">
+              待处理
+            </span>
+          </router-link>
+        </div>
+      </div>
+
+      <!-- Task Distribution -->
+      <div class="tb-card p-4 space-y-4">
+        <h3 class="text-sm font-semibold">任务分布</h3>
+        <div class="space-y-3 text-xs">
+          <div v-for="bar in bars" :key="bar.label" class="space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span style="color: var(--tb-text-secondary);">{{ bar.label }}</span>
+              <span class="font-mono tabular-nums">{{ bar.count }} ({{ bar.pct }}%)</span>
+            </div>
+            <div class="h-2 rounded-full overflow-hidden" style="background: var(--tb-subtle);">
+              <div class="h-full rounded-full transition-all duration-300" :style="`width: ${bar.pct}%; background: ${bar.color};`" />
+            </div>
+          </div>
+        </div>
+        <div class="pt-3 border-t flex items-center justify-between text-xs" style="border-color: var(--tb-border); color: var(--tb-text-muted);">
+          <span>团队成员</span>
+          <span class="font-mono tabular-nums" style="color: var(--tb-text);">{{ stats.total_members }} 人</span>
         </div>
       </div>
     </section>
 
-    <!-- Pending Todos & Recent Tasks -->
-    <section class="yc-preview-grid">
-      <!-- Pending Todos -->
-      <div class="yc-card">
-        <div class="yc-card-header">
-          <h3 class="yc-card-title">待我审批</h3>
-          <RouterLink to="/flows" class="yc-link-more">处理待办 →</RouterLink>
-        </div>
-        <div class="yc-card-body yc-list-body">
-          <div v-if="loading" class="yc-list-skeleton">
-            <div v-for="n in 3" :key="n" class="yc-skeleton yc-row-skeleton" />
-          </div>
-          <div v-else-if="recentTodos.length === 0" class="yc-empty">
-            暂无待您审批的流程，保持轻松节奏
-          </div>
-          <ul v-else class="yc-item-list">
-            <li
-              v-for="item in recentTodos"
-              :key="item.id"
-              class="yc-item-row yc-item-clickable"
-              @click="router.push('/flows')"
-            >
-              <div class="yc-item-main">
-                <div class="yc-item-title">{{ item.title || item.template_name }}</div>
-                <div class="yc-item-meta">
-                  <span>{{ item.template_name }}</span>
-                  <span>·</span>
-                  <span>申请人：{{ item.applicant_name || '未知' }}</span>
-                  <template v-if="item.due_date">
-                    <span>·</span>
-                    <span>截止：{{ item.due_date }}</span>
-                  </template>
-                </div>
-              </div>
-              <div class="yc-item-side">
-                <span class="yc-badge" :class="priorityClass(item.priority)">
-                  {{ priorityLabel(item.priority) }}
-                </span>
-              </div>
-            </li>
-          </ul>
-        </div>
-      </div>
-
-      <!-- Recent Tasks -->
-      <div class="yc-card">
-        <div class="yc-card-header">
-          <h3 class="yc-card-title">最近任务</h3>
-          <RouterLink to="/tasks" class="yc-link-more">管理任务 →</RouterLink>
-        </div>
-        <div class="yc-card-body yc-list-body">
-          <div v-if="loading" class="yc-list-skeleton">
-            <div v-for="n in 3" :key="n" class="yc-skeleton yc-row-skeleton" />
-          </div>
-          <div v-else-if="recentTasks.length === 0" class="yc-empty">
-            当前还没有任务记录
-          </div>
-          <ul v-else class="yc-item-list">
-            <li
-              v-for="task in recentTasks"
-              :key="task.id"
-              class="yc-item-row yc-item-clickable"
-              @click="router.push('/tasks')"
-            >
-              <div class="yc-item-main">
-                <div class="yc-item-title-line">
-                  <span class="yc-item-title">{{ task.title }}</span>
-                  <span v-if="task.is_overdue" class="yc-badge yc-badge-danger">已逾期</span>
-                </div>
-                <div class="yc-item-meta">
-                  <span>负责人：{{ task.assignee || '未指派' }}</span>
-                  <template v-if="task.due_date">
-                    <span>·</span>
-                    <span>截止：{{ task.due_date }}</span>
-                  </template>
-                </div>
-              </div>
-              <div class="yc-item-side yc-task-side">
-                <span class="yc-badge" :class="statusClass(task.status)">
-                  {{ statusLabel(task.status) }}
-                </span>
-                <div class="yc-mini-progress" :title="`进度 ${task.progress || 0}%`">
-                  <div class="yc-mini-progress-bar" :style="{ width: `${task.progress || 0}%` }" />
-                </div>
-              </div>
-            </li>
-          </ul>
-        </div>
+    <!-- Quick Launch Templates -->
+    <section class="space-y-2.5">
+      <h3 class="text-sm font-semibold">快捷发起流程</h3>
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+        <router-link
+          v-for="tpl in templates"
+          :key="tpl.id"
+          :to="`/flows?template=${tpl.id}`"
+          class="tb-card p-3 hover:border-[var(--tb-accent)] transition-colors space-y-1"
+        >
+          <div class="text-xs font-medium truncate">{{ tpl.name }}</div>
+          <div class="text-[11px] line-clamp-1" style="color: var(--tb-text-muted);">{{ tpl.description }}</div>
+        </router-link>
       </div>
     </section>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, computed, onMounted, watch } from 'vue'
+import { Plus, ArrowRight, Clock, KanbanSquare, CheckCircle2, AlertTriangle } from 'lucide-vue-next'
 import { apiFetch } from '../api/http'
 import { useAuth } from '../stores/auth'
 
-const router = useRouter()
-const { user, todoCount } = useAuth()
-
-const loading = ref(false)
-const loadError = ref('')
+const { user } = useAuth()
+const loading = ref(true)
+const stats = ref({
+  todo_flows: 0, total_tasks: 0, todo_tasks: 0, doing_tasks: 0,
+  done_tasks: 0, overdue_tasks: 0, total_members: 0, pending_flows: 0,
+})
 const todos = ref([])
-const tasks = ref([])
 const templates = ref([])
 
-const greetingText = computed(() => {
-  const hour = new Date().getHours()
-  if (hour < 12) return '上午好'
-  if (hour < 18) return '下午好'
-  return '晚上好'
-})
-
-const formattedToday = computed(() => {
-  const now = new Date()
-  const weekdays = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六']
-  return `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日 ${weekdays[now.getDay()]}`
-})
-
-const doingCount = computed(
-  () => tasks.value.filter((task) => task.status === 'doing').length
-)
-
-const doneCount = computed(
-  () => tasks.value.filter((task) => task.status === 'done').length
-)
-
 const completionRate = computed(() => {
-  if (tasks.value.length === 0) return 0
-  return Math.round((doneCount.value / tasks.value.length) * 100)
+  if (!stats.value.total_tasks) return 0
+  return Math.round((stats.value.done_tasks / stats.value.total_tasks) * 100)
 })
 
-const recentTodos = computed(() => todos.value.slice(0, 5))
-const recentTasks = computed(() => tasks.value.slice(0, 5))
+const kpiCards = computed(() => [
+  { label: '待我审批', value: stats.value.todo_flows, hint: `全站待审 ${stats.value.pending_flows} 项`, icon: Clock, accent: stats.value.todo_flows ? 'var(--tb-warning)' : '' },
+  { label: '进行中任务', value: stats.value.doing_tasks, hint: `全部任务 ${stats.value.total_tasks} 项`, icon: KanbanSquare },
+  { label: '已完成率', value: `${completionRate.value}%`, hint: `已完成 ${stats.value.done_tasks} 项`, icon: CheckCircle2, accent: 'var(--tb-success)' },
+  { label: '已逾期', value: stats.value.overdue_tasks, hint: stats.value.overdue_tasks ? '建议优先推进' : '节奏良好', icon: AlertTriangle, accent: stats.value.overdue_tasks ? 'var(--tb-danger)' : '' },
+])
 
-function priorityLabel(priority) {
-  if (priority === 'high') return '高优先级'
-  if (priority === 'low') return '低优先级'
-  return '普通'
-}
+const bars = computed(() => {
+  const total = Math.max(stats.value.total_tasks, 1)
+  return [
+    { label: '待处理', count: stats.value.todo_tasks, pct: Math.round((stats.value.todo_tasks / total) * 100), color: '#94a3b8' },
+    { label: '进行中', count: stats.value.doing_tasks, pct: Math.round((stats.value.doing_tasks / total) * 100), color: 'var(--tb-warning)' },
+    { label: '已完成', count: stats.value.done_tasks, pct: Math.round((stats.value.done_tasks / total) * 100), color: 'var(--tb-success)' },
+  ]
+})
 
-function priorityClass(priority) {
-  if (priority === 'high') return 'yc-badge-danger'
-  if (priority === 'low') return 'yc-badge-neutral'
-  return 'yc-badge-info'
-}
-
-function statusLabel(status) {
-  if (status === 'doing') return '进行中'
-  if (status === 'done') return '已完成'
-  return '待办'
-}
-
-function statusClass(status) {
-  if (status === 'doing') return 'yc-badge-info'
-  if (status === 'done') return 'yc-badge-success'
-  return 'yc-badge-warning'
-}
-
-function launchTemplate(templateId) {
-  router.push({ path: '/flows', query: { template: templateId } })
-}
-
-async function fetchDashboardData() {
+async function load() {
   if (!user.value || user.value.must_change_password) {
+    loading.value = false
     return
   }
   loading.value = true
-  loadError.value = ''
   try {
-    const [todoRes, taskRes, tplRes] = await Promise.all([
+    const [st, flowRes, tplRes] = await Promise.all([
+      apiFetch('/stats/dashboard'),
       apiFetch('/flows/instances?type=todo'),
-      apiFetch('/tasks'),
       apiFetch('/flows/templates'),
     ])
-    todos.value = Array.isArray(todoRes?.items) ? todoRes.items : []
-    tasks.value = Array.isArray(taskRes?.items) ? taskRes.items : []
-    templates.value = Array.isArray(tplRes?.items) ? tplRes.items : []
-    todoCount.value =
-      typeof todoRes?.total === 'number' ? todoRes.total : todos.value.length
-  } catch (err) {
-    loadError.value = err?.message || '工作台数据加载失败，请稍后刷新'
+    stats.value = st
+    todos.value = flowRes.items || []
+    templates.value = tplRes.items || []
+  } catch {
+    // ignore transient error
   } finally {
     loading.value = false
   }
 }
 
-onMounted(() => {
-  fetchDashboardData()
+watch(() => user.value?.must_change_password, (val, old) => {
+  if (old && !val) load()
 })
-
-watch(
-  () => user.value?.must_change_password,
-  (mustChange, prevMustChange) => {
-    if (prevMustChange === true && mustChange === false) {
-      fetchDashboardData()
-    }
-  }
-)
+onMounted(load)
 </script>
-
-<style scoped>
-.yc-dashboard {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.yc-welcome {
-  padding: 22px 24px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  background: linear-gradient(120deg, #ffffff 0%, #f5f9ff 100%);
-}
-
-.yc-welcome-greeting {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.yc-welcome-greeting h2 {
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--yc-primary);
-}
-
-.yc-welcome-date {
-  margin-top: 6px;
-  font-size: 13px;
-  color: var(--yc-text-muted);
-}
-
-.yc-welcome-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-/* Stat Cards */
-.yc-stats-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
-}
-
-.yc-stat-card {
-  padding: 18px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.yc-stat-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.yc-stat-label {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--yc-text-secondary);
-}
-
-.yc-stat-pill {
-  padding: 2px 8px;
-  border-radius: 6px;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.yc-pill-amber {
-  background: var(--yc-warning-bg);
-  color: var(--yc-warning);
-}
-
-.yc-pill-blue {
-  background: var(--yc-info-bg);
-  color: var(--yc-info);
-}
-
-.yc-pill-navy {
-  background: var(--yc-accent-soft);
-  color: var(--yc-primary);
-}
-
-.yc-pill-green {
-  background: var(--yc-success-bg);
-  color: var(--yc-success);
-}
-
-.yc-stat-value {
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--yc-primary);
-  line-height: 1.2;
-}
-
-.yc-stat-sub {
-  font-size: 12px;
-  color: var(--yc-text-muted);
-}
-
-/* Templates */
-.yc-section-desc {
-  margin-top: 2px;
-  font-size: 12px;
-  color: var(--yc-text-muted);
-}
-
-.yc-link-more {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--yc-accent);
-  white-space: nowrap;
-}
-
-.yc-link-more:hover {
-  text-decoration: underline;
-}
-
-.yc-tpl-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-  gap: 14px;
-}
-
-.yc-tpl-card {
-  text-align: left;
-  padding: 16px;
-  border-radius: var(--yc-radius-md);
-  border: 1px solid var(--yc-border);
-  background: var(--yc-surface-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
-}
-
-.yc-tpl-card:hover {
-  transform: translateY(-2px);
-  border-color: var(--yc-accent);
-  background: var(--yc-surface);
-  box-shadow: var(--yc-shadow-md);
-}
-
-.yc-tpl-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.yc-tpl-badge {
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
-  display: grid;
-  place-items: center;
-  font-size: 15px;
-  font-weight: 700;
-  color: #ffffff;
-  background: var(--yc-accent);
-}
-
-.yc-tpl-badge.is-navy {
-  background: var(--yc-primary);
-}
-
-.yc-tpl-badge.is-green {
-  background: var(--yc-success);
-}
-
-.yc-tpl-badge.is-amber,
-.yc-tpl-badge.is-orange {
-  background: var(--yc-warning);
-}
-
-.yc-tpl-time {
-  font-size: 12px;
-  color: var(--yc-text-muted);
-}
-
-.yc-tpl-name {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--yc-text);
-}
-
-.yc-tpl-desc {
-  font-size: 12px;
-  color: var(--yc-text-secondary);
-  line-height: 1.45;
-  flex: 1;
-}
-
-.yc-tpl-action {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--yc-accent);
-  margin-top: 2px;
-}
-
-/* Previews */
-.yc-preview-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
-}
-
-.yc-list-body {
-  padding: 8px 20px 16px;
-}
-
-.yc-item-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.yc-item-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 6px;
-  border-bottom: 1px solid var(--yc-border);
-  border-radius: 8px;
-  transition: background-color 0.14s ease;
-}
-
-.yc-item-row:last-child {
-  border-bottom: none;
-}
-
-.yc-item-clickable {
-  cursor: pointer;
-}
-
-.yc-item-clickable:hover {
-  background: var(--yc-surface-subtle);
-}
-
-.yc-item-main {
-  min-width: 0;
-  flex: 1;
-}
-
-.yc-item-title-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.yc-item-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--yc-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.yc-item-meta {
-  margin-top: 4px;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--yc-text-muted);
-}
-
-.yc-item-side {
-  flex-shrink: 0;
-}
-
-.yc-task-side {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
-}
-
-.yc-mini-progress {
-  width: 68px;
-  height: 5px;
-  border-radius: 999px;
-  background: #e2e8f0;
-  overflow: hidden;
-}
-
-.yc-mini-progress-bar {
-  height: 100%;
-  background: var(--yc-accent);
-  border-radius: 999px;
-}
-
-.yc-tpl-skeleton {
-  height: 128px;
-}
-
-.yc-list-skeleton {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 10px 0;
-}
-
-.yc-row-skeleton {
-  height: 52px;
-}
-
-@media (max-width: 1100px) {
-  .yc-stats-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .yc-preview-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 560px) {
-  .yc-stats-grid {
-    grid-template-columns: 1fr;
-  }
-}
-</style>

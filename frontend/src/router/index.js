@@ -1,58 +1,30 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { useAuth } from '../stores/auth'
 import AppShell from '../components/AppShell.vue'
 import LoginView from '../views/LoginView.vue'
 import DashboardView from '../views/DashboardView.vue'
+import TasksView from '../views/TasksView.vue'
+import FlowsView from '../views/FlowsView.vue'
+import TeamView from '../views/TeamView.vue'
+import AuditView from '../views/AuditView.vue'
 import PersonalView from '../views/PersonalView.vue'
+import { useAuth } from '../stores/auth'
 
 const routes = [
-  {
-    path: '/login',
-    name: 'login',
-    component: LoginView,
-    meta: { public: true, title: '登录' },
-  },
+  { path: '/login', name: 'login', component: LoginView, meta: { public: true, title: '登录' } },
+  { path: '/', redirect: '/dashboard' },
   {
     path: '/',
     component: AppShell,
-    redirect: '/dashboard',
     children: [
-      {
-        path: 'dashboard',
-        name: 'dashboard',
-        component: DashboardView,
-        meta: { title: '工作台' },
-      },
-      {
-        path: 'tasks',
-        name: 'tasks',
-        component: () => import('../views/TasksView.vue'),
-        meta: { title: '任务看板' },
-      },
-      {
-        path: 'flows',
-        name: 'flows',
-        component: () => import('../views/FlowsView.vue'),
-        meta: { title: '流程中心' },
-      },
-      {
-        path: 'team',
-        name: 'team',
-        component: () => import('../views/TeamView.vue'),
-        meta: { title: '成员管理', permission: 'team:manage' },
-      },
-      {
-        path: 'personal',
-        name: 'personal',
-        component: PersonalView,
-        meta: { title: '个人中心' },
-      },
+      { path: 'dashboard', name: 'dashboard', component: DashboardView, meta: { title: '总览看板' } },
+      { path: 'tasks', name: 'tasks', component: TasksView, meta: { title: '任务看板' } },
+      { path: 'flows', name: 'flows', component: FlowsView, meta: { title: '审批中心' } },
+      { path: 'team', name: 'team', component: TeamView, meta: { title: '成员与权限', permission: 'team:manage' } },
+      { path: 'audit', name: 'audit', component: AuditView, meta: { title: '审计日志', permission: 'team:manage' } },
+      { path: 'personal', name: 'personal', component: PersonalView, meta: { title: '个人中心' } },
     ],
   },
-  {
-    path: '/:pathMatch(.*)*',
-    redirect: '/dashboard',
-  },
+  { path: '/:pathMatch(.*)*', redirect: '/dashboard' },
 ]
 
 const router = createRouter({
@@ -61,39 +33,21 @@ const router = createRouter({
 })
 
 router.beforeEach(async (to) => {
-  const { user, initialized, fetchMe, hasPermission, showToast } = useAuth()
-  const isPublic = to.matched.some((record) => record.meta?.public)
-
+  const { user, initialized, fetchMe } = useAuth()
   if (!initialized.value) {
-    await fetchMe()
-  }
-
-  if (!isPublic && !user.value) {
-    return {
-      path: '/login',
-      query: to.fullPath && to.fullPath !== '/' ? { redirect: to.fullPath } : undefined,
+    try {
+      await fetchMe()
+    } catch {
+      // unauthenticated
     }
   }
-
-  if (isPublic && user.value) {
-    return '/dashboard'
+  if (!to.meta.public && !user.value) {
+    return { path: '/login' }
   }
-
-  if (!isPublic && to.meta?.permission && !hasPermission(to.meta.permission)) {
-    showToast('当前账号暂无权限访问该页面', 'warning')
-    return '/dashboard'
+  if (to.meta.public && user.value) {
+    return { path: '/dashboard' }
   }
-
   return true
-})
-
-router.afterEach((to) => {
-  const pageTitle = to.meta?.title
-  if (pageTitle) {
-    document.title = `${pageTitle} · 云创团队智慧调度系统`
-  } else {
-    document.title = '云创团队智慧调度系统 · Innovation Cloud'
-  }
 })
 
 export default router
