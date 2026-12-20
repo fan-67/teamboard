@@ -1,0 +1,784 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// SQLStore is a shared database/sql implementation of Store parameterized by Dialect.
+// It supports separate read and write pools (critical for lock-free SQLite concurrency).
+type SQLStore struct {
+	driver  string
+	readDB  *sql.DB
+	writeDB *sql.DB
+	dialect Dialect
+	dbPath  string // non-empty for SQLite backup
+}
+
+func (s *SQLStore) Driver() string { return s.driver }
+
+func (s *SQLStore) Ping(ctx context.Context) error {
+	if err := s.readDB.PingContext(ctx); err != nil {
+		return err
+	}
+	return s.writeDB.PingContext(ctx)
+}
+
+func (s *SQLStore) Close() error {
+	var err1, err2 error
+	if s.readDB != nil && s.readDB != s.writeDB {
+		err1 = s.readDB.Close()
+	}
+	if s.writeDB != nil {
+		err2 = s.writeDB.Close()
+	}
+	return errors.Join(err1, err2)
+}
+
+func (s *SQLStore) Backup(ctx context.Context, destPath string) error {
+	if s.driver != "sqlite" {
+		return fmt.Errorf("online file backup is only supported for sqlite (for %s use native tools like pg_dump)", s.driver)
+	}
+	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
+		return err
+	}
+	escaped := strings.ReplaceAll(destPath, "'", "''")
+	_, err := s.writeDB.ExecContext(ctx, fmt.Sprintf("VACUUM INTO '%s'", escaped))
+	return err
+}
+
+func (s *SQLStore) Migrate(ctx context.Context) error {
+	if _, err := s.writeDB.ExecContext(ctx, `
+		CREATE TABLE IF NOT EXISTS schema_migrations (
+			version TEXT PRIMARY KEY,
+			applied_at TEXT NOT NULL
+		)`); err != nil {
+		return fmt.Errorf("create schema_migrations: %w", err)
+	}
+
+	files, err := loadMigrations(s.driver)
+	if err != nil {
+		return err
+	}
+
+	for _, mf := range files {
+		var exists int
+		err := s.readDB.QueryRowContext(ctx, s.dialect.Rebind("SELECT 1 FROM schema_migrations WHERE version = ?"), mf.Version).Scan(&exists)
+		if err == nil {
+			continue
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("check migration %s: %w", mf.Version, err)
+		}
+
+		tx, err := s.writeDB.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, mf.SQL); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("apply migration %s: %w", mf.Version, err)
+		}
+		now := time.Now().UTC().Format(time.RFC3339)
+		if _, err := tx.ExecContext(ctx, s.dialect.Rebind("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)"), mf.Version, now); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("record migration %s: %w", mf.Version, err)
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit migration %s: %w", mf.Version, err)
+		}
+	}
+	return nil
+}
+
+func (s *SQLStore) insertAndID(ctx context.Context, execer interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, query string, args ...any) (int64, error) {
+	q, useReturning := s.dialect.InsertIDQuery(s.dialect.Rebind(query))
+	if useReturning {
+		var id int64
+		if err := execer.QueryRowContext(ctx, q, args...).Scan(&id); err != nil {
+			return 0, err
+		}
+		return id, nil
+	}
+	res, err := execer.ExecContext(ctx, q, args...)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func joinPerms(perms []string) string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(perms))
+	for _, p := range perms {
+		p = strings.TrimSpace(p)
+		if p != "" && !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	return strings.Join(out, ",")
+}
+
+func splitPerms(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return []string{}
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func nullableID(p *int64) any {
+	if p == nil || *p <= 0 {
+		return nil
+	}
+	return *p
+}
+
+func toNullInt64Ptr(n sql.NullInt64) *int64 {
+	if !n.Valid {
+		return nil
+	}
+	v := n.Int64
+	return &v
+}
+
+// --- Users ---
+
+const userSelectCols = `id, username, name, role, team_role, college, joined_at, student_id, initials, is_admin, permissions, password_hash, must_change_password`
+
+func scanUser(scanner interface{ Scan(...any) error }) (*User, error) {
+	var u User
+	var isAdmin, mustChange int
+	var perms string
+	err := scanner.Scan(
+		&u.ID, &u.Username, &u.Name, &u.Role, &u.TeamRole, &u.College,
+		&u.JoinedAt, &u.StudentID, &u.Initials, &isAdmin, &perms,
+		&u.PasswordHash, &mustChange,
+	)
+	if err != nil {
+		return nil, err
+	}
+	u.IsAdmin = isAdmin != 0
+	u.MustChangePassword = mustChange != 0
+	u.Permissions = splitPerms(perms)
+	return &u, nil
+}
+
+func (s *SQLStore) CountUsers(ctx context.Context) (int, error) {
+	var n int
+	err := s.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM users").Scan(&n)
+	return n, err
+}
+
+func (s *SQLStore) GetUserByID(ctx context.Context, id int64) (*User, error) {
+	row := s.readDB.QueryRowContext(ctx, s.dialect.Rebind("SELECT "+userSelectCols+" FROM users WHERE id = ?"), id)
+	u, err := scanUser(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return u, err
+}
+
+func (s *SQLStore) GetUserByUsername(ctx context.Context, username string) (*User, error) {
+	row := s.readDB.QueryRowContext(ctx, s.dialect.Rebind("SELECT "+userSelectCols+" FROM users WHERE username = ?"), username)
+	u, err := scanUser(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return u, err
+}
+
+func (s *SQLStore) ListUsers(ctx context.Context) ([]User, error) {
+	rows, err := s.readDB.QueryContext(ctx, "SELECT "+userSelectCols+" FROM users ORDER BY id ASC")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]User, 0)
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *u)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLStore) ListAssignees(ctx context.Context) ([]AssigneeSummary, error) {
+	rows, err := s.readDB.QueryContext(ctx, "SELECT id, username, name, role, team_role, initials FROM users ORDER BY id ASC")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]AssigneeSummary, 0)
+	for rows.Next() {
+		var a AssigneeSummary
+		if err := rows.Scan(&a.ID, &a.Username, &a.Name, &a.Role, &a.TeamRole, &a.Initials); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLStore) CreateUser(ctx context.Context, u *User) (*User, error) {
+	id, err := s.insertAndID(ctx, s.writeDB,
+		`INSERT INTO users (username, name, role, team_role, college, joined_at, student_id, initials, is_admin, permissions, password_hash, must_change_password)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		u.Username, u.Name, u.Role, u.TeamRole, u.College, u.JoinedAt, u.StudentID, u.Initials,
+		boolToInt(u.IsAdmin), joinPerms(u.Permissions), u.PasswordHash, boolToInt(u.MustChangePassword),
+	)
+	if err != nil {
+		if s.dialect.IsUniqueViolation(err) {
+			return nil, ErrConflict
+		}
+		return nil, err
+	}
+	return s.GetUserByID(ctx, id)
+}
+
+func (s *SQLStore) UpdateUserPassword(ctx context.Context, id int64, passwordHash string, mustChange bool) error {
+	res, err := s.writeDB.ExecContext(ctx,
+		s.dialect.Rebind("UPDATE users SET password_hash = ?, must_change_password = ? WHERE id = ?"),
+		passwordHash, boolToInt(mustChange), id,
+	)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// --- Sessions ---
+
+func (s *SQLStore) CreateSession(ctx context.Context, sess Session) error {
+	_, err := s.writeDB.ExecContext(ctx,
+		s.dialect.Rebind("INSERT INTO sessions (token_hash, user_id, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?)"),
+		sess.TokenHash, sess.UserID,
+		sess.CreatedAt.UTC().Format(time.RFC3339),
+		sess.ExpiresAt.UTC().Format(time.RFC3339),
+		sess.LastSeenAt.UTC().Format(time.RFC3339),
+	)
+	return err
+}
+
+func (s *SQLStore) GetSessionUser(ctx context.Context, tokenHash string, now time.Time) (*User, *Session, error) {
+	row := s.readDB.QueryRowContext(ctx, s.dialect.Rebind(`
+		SELECT u.id, u.username, u.name, u.role, u.team_role, u.college, u.joined_at, u.student_id, u.initials,
+		       u.is_admin, u.permissions, u.password_hash, u.must_change_password,
+		       s.token_hash, s.user_id, s.created_at, s.expires_at, s.last_seen_at
+		FROM sessions s
+		JOIN users u ON u.id = s.user_id
+		WHERE s.token_hash = ?`), tokenHash)
+
+	var u User
+	var isAdmin, mustChange int
+	var perms, createdStr, expiresStr, lastSeenStr string
+	var sess Session
+	err := row.Scan(
+		&u.ID, &u.Username, &u.Name, &u.Role, &u.TeamRole, &u.College, &u.JoinedAt, &u.StudentID, &u.Initials,
+		&isAdmin, &perms, &u.PasswordHash, &mustChange,
+		&sess.TokenHash, &sess.UserID, &createdStr, &expiresStr, &lastSeenStr,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	sess.CreatedAt, _ = time.Parse(time.RFC3339, createdStr)
+	sess.ExpiresAt, _ = time.Parse(time.RFC3339, expiresStr)
+	sess.LastSeenAt, _ = time.Parse(time.RFC3339, lastSeenStr)
+	if !sess.ExpiresAt.After(now.UTC()) {
+		_ = s.DeleteSession(ctx, tokenHash)
+		return nil, nil, ErrNotFound
+	}
+	u.IsAdmin = isAdmin != 0
+	u.MustChangePassword = mustChange != 0
+	u.Permissions = splitPerms(perms)
+	return &u, &sess, nil
+}
+
+func (s *SQLStore) TouchSession(ctx context.Context, tokenHash string, now time.Time) error {
+	_, err := s.writeDB.ExecContext(ctx,
+		s.dialect.Rebind("UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?"),
+		now.UTC().Format(time.RFC3339), tokenHash,
+	)
+	return err
+}
+
+func (s *SQLStore) DeleteSession(ctx context.Context, tokenHash string) error {
+	_, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind("DELETE FROM sessions WHERE token_hash = ?"), tokenHash)
+	return err
+}
+
+func (s *SQLStore) DeleteUserSessions(ctx context.Context, userID int64) error {
+	_, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind("DELETE FROM sessions WHERE user_id = ?"), userID)
+	return err
+}
+
+// --- Tasks ---
+
+const taskSelectSQL = `
+	SELECT t.id, t.title, t.assignee_id, COALESCE(u.name, ''), t.due_date, t.status, t.description,
+	       t.progress, t.priority, t.source, t.flow_instance_id, t.creator_id,
+	       t.created_at, t.updated_at, t.finished_at
+	FROM tasks t
+	LEFT JOIN users u ON u.id = t.assignee_id`
+
+func scanTask(scanner interface{ Scan(...any) error }) (*Task, error) {
+	var t Task
+	var assigneeID, flowID sql.NullInt64
+	err := scanner.Scan(
+		&t.ID, &t.Title, &assigneeID, &t.Assignee, &t.DueDate, &t.Status, &t.Description,
+		&t.Progress, &t.Priority, &t.Source, &flowID, &t.CreatorID,
+		&t.CreatedAt, &t.UpdatedAt, &t.FinishedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	t.AssigneeID = toNullInt64Ptr(assigneeID)
+	t.FlowInstanceID = toNullInt64Ptr(flowID)
+	return &t, nil
+}
+
+func (s *SQLStore) ListTasks(ctx context.Context) ([]Task, error) {
+	rows, err := s.readDB.QueryContext(ctx, taskSelectSQL+" WHERE t.is_deleted = 0 ORDER BY t.id DESC")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]Task, 0)
+	for rows.Next() {
+		t, err := scanTask(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *t)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLStore) GetTask(ctx context.Context, id int64) (*Task, error) {
+	row := s.readDB.QueryRowContext(ctx, s.dialect.Rebind(taskSelectSQL+" WHERE t.id = ? AND t.is_deleted = 0"), id)
+	t, err := scanTask(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return t, err
+}
+
+func (s *SQLStore) CreateTask(ctx context.Context, t *Task) (*Task, error) {
+	now := time.Now().UTC().Format(time.RFC3339)
+	finished := ""
+	if t.Status == "done" {
+		t.Progress = 100
+		finished = now
+	}
+	id, err := s.insertAndID(ctx, s.writeDB,
+		`INSERT INTO tasks (title, assignee_id, priority, status, due_date, progress, description, source, creator_id, flow_instance_id, is_deleted, created_at, updated_at, finished_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+		t.Title, nullableID(t.AssigneeID), t.Priority, t.Status, t.DueDate, t.Progress,
+		t.Description, t.Source, t.CreatorID, nullableID(t.FlowInstanceID), now, now, finished,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return s.GetTask(ctx, id)
+}
+
+func (s *SQLStore) UpdateTask(ctx context.Context, t *Task) (*Task, error) {
+	now := time.Now().UTC().Format(time.RFC3339)
+	finished := ""
+	if t.Status == "done" {
+		t.Progress = 100
+		finished = now
+	}
+	res, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind(`
+		UPDATE tasks
+		SET title = ?, assignee_id = ?, priority = ?, status = ?, due_date = ?,
+		    progress = ?, description = ?, updated_at = ?, finished_at = ?
+		WHERE id = ? AND is_deleted = 0`),
+		t.Title, nullableID(t.AssigneeID), t.Priority, t.Status, t.DueDate,
+		t.Progress, t.Description, now, finished, t.ID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return nil, ErrNotFound
+	}
+	return s.GetTask(ctx, t.ID)
+}
+
+func (s *SQLStore) SoftDeleteTask(ctx context.Context, id int64) error {
+	now := time.Now().UTC().Format(time.RFC3339)
+	res, err := s.writeDB.ExecContext(ctx,
+		s.dialect.Rebind("UPDATE tasks SET is_deleted = 1, updated_at = ? WHERE id = ? AND is_deleted = 0"),
+		now, id,
+	)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// --- Flows ---
+
+func (s *SQLStore) ListFlowTemplates(ctx context.Context) ([]FlowTemplate, error) {
+	rows, err := s.readDB.QueryContext(ctx, `
+		SELECT id, name, description, icon, color, estimated_minutes, form_schema, is_active, sort_order
+		FROM flow_templates WHERE is_active = 1 ORDER BY sort_order ASC, id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]FlowTemplate, 0)
+	for rows.Next() {
+		var ft FlowTemplate
+		var active int
+		if err := rows.Scan(&ft.ID, &ft.Name, &ft.Description, &ft.Icon, &ft.Color, &ft.EstimatedMinutes, &ft.FormSchemaJSON, &active, &ft.SortOrder); err != nil {
+			return nil, err
+		}
+		ft.IsActive = active != 0
+		out = append(out, ft)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLStore) GetFlowTemplate(ctx context.Context, id int64) (*FlowTemplate, error) {
+	var ft FlowTemplate
+	var active int
+	err := s.readDB.QueryRowContext(ctx, s.dialect.Rebind(`
+		SELECT id, name, description, icon, color, estimated_minutes, form_schema, is_active, sort_order
+		FROM flow_templates WHERE id = ? AND is_active = 1`), id).Scan(
+		&ft.ID, &ft.Name, &ft.Description, &ft.Icon, &ft.Color, &ft.EstimatedMinutes, &ft.FormSchemaJSON, &active, &ft.SortOrder,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	ft.IsActive = active != 0
+	return &ft, err
+}
+
+const flowSelectSQL = `
+	SELECT fi.id, fi.template_id, ft.name, ft.icon, ft.color, fi.title,
+	       fi.applicant_id, COALESCE(ua.name, ''), fi.assignee_id, COALESCE(ub.name, ''),
+	       fi.status, fi.form_data, fi.priority, fi.due_date, fi.progress, fi.remark,
+	       fi.created_at, fi.updated_at, fi.finished_at
+	FROM flow_instances fi
+	JOIN flow_templates ft ON ft.id = fi.template_id
+	LEFT JOIN users ua ON ua.id = fi.applicant_id
+	LEFT JOIN users ub ON ub.id = fi.assignee_id`
+
+func scanFlowInstance(scanner interface{ Scan(...any) error }) (*FlowInstance, error) {
+	var fi FlowInstance
+	var assigneeID sql.NullInt64
+	err := scanner.Scan(
+		&fi.ID, &fi.TemplateID, &fi.TemplateName, &fi.TemplateIcon, &fi.TemplateColor, &fi.Title,
+		&fi.ApplicantID, &fi.ApplicantName, &assigneeID, &fi.AssigneeName,
+		&fi.Status, &fi.FormDataJSON, &fi.Priority, &fi.DueDate, &fi.Progress, &fi.Remark,
+		&fi.CreatedAt, &fi.UpdatedAt, &fi.FinishedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	fi.AssigneeID = toNullInt64Ptr(assigneeID)
+	return &fi, nil
+}
+
+func (s *SQLStore) CreateFlowInstance(ctx context.Context, inst *FlowInstance, createLinkedTask bool) (*FlowDetail, error) {
+	now := time.Now().UTC().Format(time.RFC3339)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if inst.Priority == "" {
+		inst.Priority = "medium"
+	}
+	if inst.FormDataJSON == "" {
+		inst.FormDataJSON = "{}"
+	}
+	id, err := s.insertAndID(ctx, tx, `
+		INSERT INTO flow_instances (template_id, title, applicant_id, assignee_id, status, form_data, priority, due_date, progress, remark, created_at, updated_at, finished_at)
+		VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, 0, ?, ?, ?, '')`,
+		inst.TemplateID, inst.Title, inst.ApplicantID, nullableID(inst.AssigneeID),
+		inst.FormDataJSON, inst.Priority, inst.DueDate, inst.Remark, now, now,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, s.dialect.Rebind(
+		"INSERT INTO flow_logs (instance_id, action, operator_id, comment, created_at) VALUES (?, 'submit', ?, ?, ?)"),
+		id, inst.ApplicantID, "发起申请", now,
+	); err != nil {
+		return nil, err
+	}
+	if createLinkedTask {
+		if _, err := tx.ExecContext(ctx, s.dialect.Rebind(`
+			INSERT INTO tasks (title, assignee_id, priority, status, due_date, progress, description, source, creator_id, flow_instance_id, is_deleted, created_at, updated_at, finished_at)
+			VALUES (?, ?, ?, 'todo', ?, 0, ?, 'flow', ?, ?, 0, ?, ?, '')`),
+			inst.Title, nullableID(inst.AssigneeID), inst.Priority, inst.DueDate,
+			inst.Remark, inst.ApplicantID, id, now, now,
+		); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return s.GetFlowDetail(ctx, id)
+}
+
+func (s *SQLStore) ListFlowInstances(ctx context.Context, userID int64, scope string) ([]FlowInstance, error) {
+	var query string
+	var args []any
+	switch scope {
+	case "mine":
+		query = flowSelectSQL + " WHERE fi.applicant_id = ? ORDER BY fi.id DESC"
+		args = []any{userID}
+	case "handled":
+		query = flowSelectSQL + ` WHERE fi.id IN (SELECT DISTINCT instance_id FROM flow_logs WHERE operator_id = ? AND action IN ('approve','reject','cancel')) ORDER BY fi.id DESC`
+		args = []any{userID}
+	case "cc":
+		return []FlowInstance{}, nil
+	default: // todo
+		query = flowSelectSQL + " WHERE fi.assignee_id = ? AND fi.status = 'pending' ORDER BY fi.id DESC"
+		args = []any{userID}
+	}
+	rows, err := s.readDB.QueryContext(ctx, s.dialect.Rebind(query), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]FlowInstance, 0)
+	for rows.Next() {
+		fi, err := scanFlowInstance(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *fi)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLStore) GetFlowDetail(ctx context.Context, id int64) (*FlowDetail, error) {
+	fi, err := scanFlowInstance(s.readDB.QueryRowContext(ctx, s.dialect.Rebind(flowSelectSQL+" WHERE fi.id = ?"), id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.readDB.QueryContext(ctx, s.dialect.Rebind(`
+		SELECT l.id, l.instance_id, l.action, l.operator_id, COALESCE(u.name, ''), l.comment, l.created_at
+		FROM flow_logs l
+		LEFT JOIN users u ON u.id = l.operator_id
+		WHERE l.instance_id = ?
+		ORDER BY l.id ASC`), id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	logs := make([]FlowLog, 0)
+	for rows.Next() {
+		var l FlowLog
+		if err := rows.Scan(&l.ID, &l.InstanceID, &l.Action, &l.OperatorID, &l.OperatorName, &l.Comment, &l.CreatedAt); err != nil {
+			return nil, err
+		}
+		logs = append(logs, l)
+	}
+	return &FlowDetail{FlowInstance: *fi, Logs: logs}, rows.Err()
+}
+
+// TransitionFlow atomically transitions a pending flow instance to approved/rejected/cancelled.
+func (s *SQLStore) TransitionFlow(ctx context.Context, id, operatorID int64, action, comment string) (*FlowDetail, error) {
+	targetStatus := ""
+	switch action {
+	case "approve":
+		targetStatus = "approved"
+	case "reject":
+		targetStatus = "rejected"
+	case "cancel":
+		targetStatus = "cancelled"
+	default:
+		return nil, ErrInvalidState
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.ExecContext(ctx, s.dialect.Rebind(`
+		UPDATE flow_instances
+		SET status = ?, remark = ?, updated_at = ?, finished_at = ?
+		WHERE id = ? AND status = 'pending'`),
+		targetStatus, comment, now, now, id,
+	)
+	if err != nil {
+		return nil, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return nil, ErrInvalidState
+	}
+	if _, err := tx.ExecContext(ctx, s.dialect.Rebind(
+		"INSERT INTO flow_logs (instance_id, action, operator_id, comment, created_at) VALUES (?, ?, ?, ?, ?)"),
+		id, action, operatorID, comment, now,
+	); err != nil {
+		return nil, err
+	}
+	// Sync linked task status
+	switch action {
+	case "approve":
+		_, _ = tx.ExecContext(ctx, s.dialect.Rebind(
+			"UPDATE tasks SET status = 'done', progress = 100, updated_at = ?, finished_at = ? WHERE flow_instance_id = ? AND is_deleted = 0"),
+			now, now, id,
+		)
+	case "reject", "cancel":
+		_, _ = tx.ExecContext(ctx, s.dialect.Rebind(
+			"UPDATE tasks SET is_deleted = 1, updated_at = ? WHERE flow_instance_id = ? AND is_deleted = 0"),
+			now, id,
+		)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return s.GetFlowDetail(ctx, id)
+}
+
+func (s *SQLStore) UpdateFlowProgress(ctx context.Context, id, operatorID int64, progress int, comment string) (*FlowDetail, error) {
+	now := time.Now().UTC().Format(time.RFC3339)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.ExecContext(ctx, s.dialect.Rebind(`
+		UPDATE flow_instances
+		SET progress = ?, updated_at = ?
+		WHERE id = ? AND status IN ('pending', 'approved')`),
+		progress, now, id,
+	)
+	if err != nil {
+		return nil, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return nil, ErrInvalidState
+	}
+	if _, err := tx.ExecContext(ctx, s.dialect.Rebind(
+		"INSERT INTO flow_logs (instance_id, action, operator_id, comment, created_at) VALUES (?, 'update_progress', ?, ?, ?)"),
+		id, operatorID, comment, now,
+	); err != nil {
+		return nil, err
+	}
+	taskStatus := "doing"
+	finished := ""
+	if progress >= 100 {
+		taskStatus = "done"
+		finished = now
+	} else if progress == 0 {
+		taskStatus = "todo"
+	}
+	_, _ = tx.ExecContext(ctx, s.dialect.Rebind(
+		"UPDATE tasks SET progress = ?, status = ?, updated_at = ?, finished_at = ? WHERE flow_instance_id = ? AND is_deleted = 0"),
+		progress, taskStatus, now, finished, id,
+	)
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return s.GetFlowDetail(ctx, id)
+}
+
+// --- Stats & Audit ---
+
+func (s *SQLStore) GetDashboardStats(ctx context.Context, userID int64, todayISO string) (*DashboardStats, error) {
+	st := &DashboardStats{}
+	_ = s.readDB.QueryRowContext(ctx, s.dialect.Rebind(
+		"SELECT COUNT(*) FROM flow_instances WHERE assignee_id = ? AND status = 'pending'"), userID).Scan(&st.TodoFlows)
+	_ = s.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM flow_instances WHERE status = 'pending'").Scan(&st.PendingFlows)
+	_ = s.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM users").Scan(&st.TotalMembers)
+	_ = s.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE is_deleted = 0").Scan(&st.TotalTasks)
+	_ = s.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE is_deleted = 0 AND status = 'todo'").Scan(&st.TodoTasks)
+	_ = s.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE is_deleted = 0 AND status = 'doing'").Scan(&st.DoingTasks)
+	_ = s.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE is_deleted = 0 AND status = 'done'").Scan(&st.DoneTasks)
+	_ = s.readDB.QueryRowContext(ctx, s.dialect.Rebind(
+		"SELECT COUNT(*) FROM tasks WHERE is_deleted = 0 AND status <> 'done' AND due_date <> '' AND due_date < ?"), todayISO).Scan(&st.OverdueTasks)
+	return st, nil
+}
+
+func (s *SQLStore) AddAuditLog(ctx context.Context, log AuditLog) error {
+	if log.CreatedAt == "" {
+		log.CreatedAt = time.Now().UTC().Format(time.RFC3339)
+	}
+	_, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind(`
+		INSERT INTO audit_logs (actor_id, actor_name, action, target_type, target_id, detail, ip, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
+		nullableID(log.ActorID), log.ActorName, log.Action, log.TargetType, log.TargetID, log.Detail, log.IP, log.CreatedAt,
+	)
+	return err
+}
+
+func (s *SQLStore) ListAuditLogs(ctx context.Context, limit int) ([]AuditLog, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	rows, err := s.readDB.QueryContext(ctx, s.dialect.Rebind(`
+		SELECT id, actor_id, actor_name, action, target_type, target_id, detail, ip, created_at
+		FROM audit_logs ORDER BY id DESC LIMIT ?`), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]AuditLog, 0)
+	for rows.Next() {
+		var l AuditLog
+		var actorID sql.NullInt64
+		if err := rows.Scan(&l.ID, &actorID, &l.ActorName, &l.Action, &l.TargetType, &l.TargetID, &l.Detail, &l.IP, &l.CreatedAt); err != nil {
+			return nil, err
+		}
+		l.ActorID = toNullInt64Ptr(actorID)
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}

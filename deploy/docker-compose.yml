@@ -1,0 +1,41 @@
+services:
+  teamboard:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      APP_ENV: production
+      HOST: 0.0.0.0
+      PORT: 8000
+      DB_DRIVER: ${DB_DRIVER:-sqlite}
+      SQLITE_DB_PATH: /app/data/teamboard.db
+    volumes:
+      - teamboard_data:/app/data
+      - teamboard_backups:/app/backups
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  # Optional PostgreSQL profile: docker compose --profile postgres up -d
+  postgres:
+    image: postgres:17-alpine
+    profiles: ["postgres"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: teamboard
+      POSTGRES_USER: teamboard
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U teamboard"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  teamboard_data:
+  teamboard_backups:
+  pg_data:

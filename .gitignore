@@ -1,0 +1,11 @@
+.env
+data/*.db
+*.db
+*.db-wal
+*.db-shm
+backups/
+frontend/node_modules/
+backend/internal/web/dist/*
+!backend/internal/web/dist/.gitkeep
+backend/bin/
+*.exe

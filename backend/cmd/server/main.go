@@ -1,0 +1,152 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"teamboard/internal/auth"
+	"teamboard/internal/config"
+	"teamboard/internal/httpapi"
+	"teamboard/internal/store"
+)
+
+func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	slog.SetDefault(logger)
+
+	cmd := "serve"
+	if len(os.Args) > 1 {
+		cmd = os.Args[1]
+	}
+
+	if cmd == "version" {
+		fmt.Printf("teamboard %s (drivers: %v)\n", httpapi.Version, store.RegisteredDrivers())
+		return
+	}
+
+	cfg, err := config.Load()
+	if err != nil {
+		logger.Error("config error", "err", err)
+		os.Exit(1)
+	}
+
+	ctx := context.Background()
+	st, err := store.Open(ctx, store.Config{
+		Driver:          cfg.DBDriver,
+		SQLitePath:      cfg.SQLiteDBPath,
+		DatabaseURL:     cfg.DatabaseURL,
+		SQLiteReadConns: cfg.SQLiteReadConns,
+		PGMaxConns:      cfg.PGMaxConns,
+	})
+	if err != nil {
+		logger.Error("database init failed", "driver", cfg.DBDriver, "err", err)
+		os.Exit(1)
+	}
+	defer func() { _ = st.Close() }()
+
+	if err := seedDefaultAdmin(ctx, st, cfg, logger); err != nil {
+		logger.Error("seed admin failed", "err", err)
+		os.Exit(1)
+	}
+
+	switch cmd {
+	case "init":
+		logger.Info("database initialized successfully", "driver", st.Driver())
+		return
+	case "backup":
+		dest := fmt.Sprintf("backups/teamboard-%s.db", time.Now().Format("20060102-150405"))
+		if len(os.Args) > 2 {
+			dest = os.Args[2]
+		}
+		if err := st.Backup(ctx, dest); err != nil {
+			logger.Error("backup failed", "err", err)
+			os.Exit(1)
+		}
+		logger.Info("backup completed", "dest", dest)
+		return
+	case "serve":
+	default:
+		fmt.Fprintf(os.Stderr, "usage: %s [serve|init|backup <dest>|version]\n", os.Args[0])
+		os.Exit(1)
+	}
+
+	srv := &httpapi.Server{
+		Cfg:   cfg,
+		Store: st,
+		Auth: &auth.Manager{
+			Store:        st,
+			SessionTTL:   time.Duration(cfg.SessionTTLHours) * time.Hour,
+			CookieSecure: cfg.CookieSecure,
+		},
+		Limiter: auth.NewRateLimiter(5, 5*time.Minute),
+	}
+
+	httpServer := &http.Server{
+		Addr:              cfg.Addr(),
+		Handler:           httpapi.NewRouter(srv),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		logger.Info("teamboard server listening", "addr", cfg.Addr(), "env", cfg.AppEnv, "driver", st.Driver())
+		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+	}()
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+
+	select {
+	case err := <-errCh:
+		logger.Error("server error", "err", err)
+		os.Exit(1)
+	case sig := <-sigCh:
+		logger.Info("shutting down", "signal", sig.String())
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = httpServer.Shutdown(shutdownCtx)
+	}
+}
+
+func seedDefaultAdmin(ctx context.Context, st store.Store, cfg config.Config, logger *slog.Logger) error {
+	count, err := st.CountUsers(ctx)
+	if err != nil {
+		return err
+	}
+	if count > 0 {
+		return nil
+	}
+	hash, err := auth.HashPassword(cfg.DefaultAdminPassword)
+	if err != nil {
+		return err
+	}
+	_, err = st.CreateUser(ctx, &store.User{
+		Username:           cfg.DefaultAdminUsername,
+		Name:               "系统管理员",
+		Role:               "管理员",
+		TeamRole:           "系统管理员",
+		JoinedAt:           time.Now().Format("2006-01-02"),
+		Initials:           "管理",
+		IsAdmin:            true,
+		Permissions:        []string{"team:manage"},
+		PasswordHash:       hash,
+		MustChangePassword: false,
+	})
+	if err != nil && !errors.Is(err, store.ErrConflict) {
+		return err
+	}
+	logger.Info("seeded default admin account", "username", cfg.DefaultAdminUsername)
+	return nil
+}
