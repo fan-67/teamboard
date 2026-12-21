@@ -362,8 +362,8 @@ const saving = ref(false)
 const docxContainerRef = ref(null)
 
 // Spreadsheet state
-let cachedWorkbook = null
-let cachedXlsxLib = null
+let cachedExcelBlob = null
+let cachedExcelMod = null
 const sheetNames = ref([])
 const activeSheet = ref('')
 const sheetRows = ref([])
@@ -463,17 +463,57 @@ async function fetchAttachmentResponse(url) {
   return res
 }
 
-function applySheet(name) {
-  if (!cachedWorkbook || !cachedXlsxLib) return
-  activeSheet.value = name
-  const ws = cachedWorkbook.Sheets[name]
-  if (!ws) {
-    sheetRows.value = []
-    sheetTotalRows.value = 0
-    sheetTruncated.value = false
-    return
+function parseCSVRows(text) {
+  const clean = text.replace(/^\uFEFF/, '')
+  const rows = []
+  let row = []
+  let cell = ''
+  let inQuotes = false
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i]
+    if (inQuotes) {
+      if (ch === '"' && clean[i + 1] === '"') {
+        cell += '"'
+        i++
+      } else if (ch === '"') {
+        inQuotes = false
+      } else {
+        cell += ch
+      }
+    } else if (ch === '"') {
+      inQuotes = true
+    } else if (ch === ',') {
+      row.push(cell)
+      cell = ''
+    } else if (ch === '\r') {
+      if (clean[i + 1] === '\n') i++
+      row.push(cell)
+      rows.push(row)
+      row = []
+      cell = ''
+    } else if (ch === '\n') {
+      row.push(cell)
+      rows.push(row)
+      row = []
+      cell = ''
+    } else {
+      cell += ch
+    }
   }
-  const allRows = cachedXlsxLib.utils.sheet_to_json(ws, { header: 1, defval: '' })
+  if (cell !== '' || row.length > 0) {
+    row.push(cell)
+    rows.push(row)
+  }
+  return rows
+}
+
+function formatCellValue(v) {
+  if (v === null || v === undefined) return ''
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? '' : v.toISOString().slice(0, 10)
+  return String(v)
+}
+
+function setSheetRows(allRows) {
   sheetTotalRows.value = allRows.length
   if (allRows.length > MAX_SHEET_ROWS) {
     sheetRows.value = allRows.slice(0, MAX_SHEET_ROWS)
@@ -484,8 +524,23 @@ function applySheet(name) {
   }
 }
 
-function selectSheet(name) {
-  applySheet(name)
+async function applySheet(name) {
+  if (!cachedExcelBlob || !cachedExcelMod) return
+  activeSheet.value = name
+  const readXlsxFile = cachedExcelMod.default || cachedExcelMod
+  const rawRows = await readXlsxFile(cachedExcelBlob, { sheet: name })
+  setSheetRows((rawRows || []).map((r) => (Array.isArray(r) ? r.map(formatCellValue) : [])))
+}
+
+async function selectSheet(name) {
+  try {
+    loading.value = true
+    await applySheet(name)
+  } catch (err) {
+    errorMsg.value = err?.message || '工作表加载失败'
+  } finally {
+    loading.value = false
+  }
 }
 
 async function loadPreview() {
@@ -493,7 +548,7 @@ async function loadPreview() {
   const reqId = ++activeReqId
   errorMsg.value = ''
   editMode.value = false
-  cachedWorkbook = null
+  cachedExcelBlob = null
   sheetNames.value = []
   activeSheet.value = ''
   sheetRows.value = []
@@ -536,25 +591,29 @@ async function loadPreview() {
     }
 
     if (kind.value === 'spreadsheet') {
-      const [res, xlsxMod] = await Promise.all([
-        fetchAttachmentResponse(inlineUrl.value),
-        import('xlsx'),
-      ])
-      const buffer = await res.arrayBuffer()
-      if (reqId !== activeReqId) return
-      const XLSX = xlsxMod.read ? xlsxMod : xlsxMod.default
-      cachedXlsxLib = XLSX
       if (ext.value === 'csv') {
+        const res = await fetchAttachmentResponse(inlineUrl.value)
+        const buffer = await res.arrayBuffer()
+        if (reqId !== activeReqId) return
         const csvText = new TextDecoder('utf-8').decode(buffer)
-        cachedWorkbook = XLSX.read(csvText, { type: 'string' })
-      } else {
-        cachedWorkbook = XLSX.read(buffer, { type: 'array' })
+        sheetNames.value = ['CSV']
+        activeSheet.value = 'CSV'
+        setSheetRows(parseCSVRows(csvText))
+        return
       }
-      const names = Array.isArray(cachedWorkbook.SheetNames) ? cachedWorkbook.SheetNames : []
-      sheetNames.value = names
-      if (names.length > 0) {
-        applySheet(names[0])
-      }
+      const [res, excelMod] = await Promise.all([
+        fetchAttachmentResponse(inlineUrl.value),
+        import('read-excel-file/browser'),
+      ])
+      const blob = await res.blob()
+      if (reqId !== activeReqId) return
+      cachedExcelBlob = blob
+      cachedExcelMod = excelMod
+      const readSheetNames = excelMod.readSheetNames
+      const names = typeof readSheetNames === 'function' ? await readSheetNames(blob) : ['Sheet1']
+      if (reqId !== activeReqId) return
+      sheetNames.value = Array.isArray(names) && names.length > 0 ? names : ['Sheet1']
+      await applySheet(sheetNames.value[0])
       return
     }
   } catch (err) {
