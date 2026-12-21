@@ -190,7 +190,7 @@
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
 import {
-  Users, Layers, FileCheck2, KanbanSquare, Zap, Webhook, ShieldCheck,
+  Users, Layers, FileCheck2, KanbanSquare, Zap, BellRing, Webhook, ShieldCheck,
   RefreshCw, ArrowUpRight, Database, HardDrive, Download, Trash2,
 } from 'lucide-vue-next'
 import { apiFetch } from '../api/http'
@@ -220,6 +220,7 @@ const stats = reactive({
   total_projects: 0,
   total_templates: 0,
   total_automations: 0,
+  total_channels: undefined,
   total_webhooks: 0,
   total_tasks: 0,
   pending_flows: 0,
@@ -292,6 +293,13 @@ const quickEntries = computed(() => [
     badge: stats.total_automations,
     desc: '编排「触发器 → 条件 → 动作」流转规则并查看执行日志。',
     icon: Zap,
+  },
+  {
+    to: '/admin/channels',
+    title: '通知渠道',
+    badge: stats.total_channels,
+    desc: '配置 SMTP 邮件、QQ 机器人、飞书、钉钉与企业微信多渠道推送。',
+    icon: BellRing,
   },
   {
     to: '/admin/webhooks',
@@ -412,6 +420,7 @@ async function loadStats() {
       total_projects: res?.total_projects ?? 0,
       total_templates: res?.total_templates ?? 0,
       total_automations: res?.total_automations ?? 0,
+      total_channels: res?.total_channels,
       total_webhooks: res?.total_webhooks ?? 0,
       total_tasks: res?.total_tasks ?? 0,
       pending_flows: res?.pending_flows ?? 0,

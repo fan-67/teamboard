@@ -24,7 +24,7 @@ import (
 )
 
 // Version is overridden at build time via -ldflags "-X teamboard/internal/httpapi.Version=..."
-var Version = "0.2.3"
+var Version = "0.3.0"
 
 // Server holds shared dependencies for HTTP handlers.
 type Server struct {
@@ -36,6 +36,7 @@ type Server struct {
 	SSE        *events.SSEBroker
 	Notify     *notify.Dispatcher
 	Webhook    *notify.WebhookNotifier
+	Channels   *notify.ChannelNotifier
 	Automation *automation.Engine
 	Backup     *backup.Manager
 	setupMu    sync.Mutex
@@ -71,6 +72,7 @@ func NewRouter(s *Server) http.Handler {
 		tr.Post("/api/setup/init", s.handleSetupInit)
 		tr.Post("/api/auth/login", s.handleLogin)
 		tr.Post("/api/auth/logout", s.handleLogout)
+		tr.Get("/api/calendar/feed.ics", s.handleCalendarICSFeed)
 
 		// Authenticated routes (must_change_password allowed only here)
 		tr.Group(func(pr chi.Router) {
@@ -124,6 +126,25 @@ func NewRouter(s *Server) http.Handler {
 				ar.Get("/api/export/markdown", s.handleExportMarkdown)
 				ar.Get("/api/export/csv", s.handleExportCSV)
 
+				// Calendar & Meeting Polls
+				ar.Get("/api/calendar/overview", s.handleCalendarOverview)
+				ar.Post("/api/calendar/events", s.handleCreateCalendarEvent)
+				ar.Put("/api/calendar/events/{id}", s.handleUpdateCalendarEvent)
+				ar.Delete("/api/calendar/events/{id}", s.handleDeleteCalendarEvent)
+				ar.Get("/api/calendar/polls", s.handleListMeetingPolls)
+				ar.Post("/api/calendar/polls", s.handleCreateMeetingPoll)
+				ar.Post("/api/calendar/polls/{id}/vote", s.handleVoteMeetingPoll)
+				ar.Post("/api/calendar/polls/{id}/finalize", s.handleFinalizeMeetingPoll)
+				ar.Delete("/api/calendar/polls/{id}", s.handleDeleteMeetingPoll)
+				ar.Get("/api/calendar/feed-url", s.handleCalendarFeedURL)
+
+				// Attachments
+				ar.Get("/api/attachments", s.handleListAttachments)
+				ar.Post("/api/attachments", s.handleUploadAttachment)
+				ar.Get("/api/attachments/{id}/download", s.handleDownloadAttachment)
+				ar.Put("/api/attachments/{id}/content", s.handleEditAttachmentContent)
+				ar.Delete("/api/attachments/{id}", s.handleDeleteAttachment)
+
 				// Notifications
 				ar.Get("/api/notifications", s.handleListNotifications)
 				ar.Post("/api/notifications/read", s.handleMarkNotificationsRead)
@@ -134,6 +155,13 @@ func NewRouter(s *Server) http.Handler {
 				ar.With(auth.RequireAdmin).Put("/api/webhooks/{id}", s.handleUpdateWebhook)
 				ar.With(auth.RequireAdmin).Delete("/api/webhooks/{id}", s.handleDeleteWebhook)
 				ar.With(auth.RequireAdmin).Post("/api/webhooks/{id}/test", s.handleTestWebhook)
+
+				// Notification Channels
+				ar.With(auth.RequireAdmin).Get("/api/notification-channels", s.handleListNotificationChannels)
+				ar.With(auth.RequireAdmin).Post("/api/notification-channels", s.handleCreateNotificationChannel)
+				ar.With(auth.RequireAdmin).Put("/api/notification-channels/{id}", s.handleUpdateNotificationChannel)
+				ar.With(auth.RequireAdmin).Delete("/api/notification-channels/{id}", s.handleDeleteNotificationChannel)
+				ar.With(auth.RequireAdmin).Post("/api/notification-channels/{id}/test", s.handleTestNotificationChannel)
 
 				// Automations
 				ar.With(auth.RequireAdmin).Get("/api/automations", s.handleListAutomations)

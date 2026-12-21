@@ -189,6 +189,28 @@ func decodeStringSlice(raw string) []string {
 	return out
 }
 
+func encodeStringMap(m map[string]string) string {
+	if len(m) == 0 {
+		return "{}"
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return "{}"
+	}
+	return string(b)
+}
+
+func decodeStringMap(raw string) map[string]string {
+	if strings.TrimSpace(raw) == "" {
+		return map[string]string{}
+	}
+	var out map[string]string
+	if err := json.Unmarshal([]byte(raw), &out); err != nil || out == nil {
+		return map[string]string{}
+	}
+	return out
+}
+
 // --- Users ---
 
 const userSelectCols = `id, username, name, role, team_role, college, joined_at, student_id, initials, is_admin, permissions, password_hash, must_change_password, is_active`
@@ -1128,6 +1150,23 @@ func (s *SQLStore) ListFlowInstances(ctx context.Context, userID int64, scope st
 	return out, rows.Err()
 }
 
+func (s *SQLStore) ListApprovedFlows(ctx context.Context) ([]FlowInstance, error) {
+	rows, err := s.readDB.QueryContext(ctx, flowSelectSQL+" WHERE fi.status = 'approved' ORDER BY fi.id DESC")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]FlowInstance, 0)
+	for rows.Next() {
+		fi, err := scanFlowInstance(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *fi)
+	}
+	return out, rows.Err()
+}
+
 func (s *SQLStore) GetFlowDetail(ctx context.Context, id int64) (*FlowDetail, error) {
 	fi, err := scanFlowInstance(s.readDB.QueryRowContext(ctx, s.dialect.Rebind(flowSelectSQL+" WHERE fi.id = ?"), id))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -1638,6 +1677,119 @@ func (s *SQLStore) UpdateWebhookDelivery(ctx context.Context, id int64, status, 
 	return nil
 }
 
+// --- Notification Channels ---
+
+const notificationChannelSelectCols = `id, name, provider, config_json, events_json, is_active, last_status, last_error, last_triggered_at, created_by, created_at`
+
+func scanNotificationChannel(scanner interface{ Scan(...any) error }) (*NotificationChannel, error) {
+	var ch NotificationChannel
+	var cfgRaw, eventsRaw string
+	var isActive int
+	var createdBy sql.NullInt64
+	if err := scanner.Scan(
+		&ch.ID, &ch.Name, &ch.Provider, &cfgRaw, &eventsRaw, &isActive,
+		&ch.LastStatus, &ch.LastError, &ch.LastTriggeredAt, &createdBy, &ch.CreatedAt,
+	); err != nil {
+		return nil, err
+	}
+	ch.Config = decodeStringMap(cfgRaw)
+	ch.Events = decodeStringSlice(eventsRaw)
+	ch.IsActive = isActive != 0
+	ch.CreatedBy = toNullInt64Ptr(createdBy)
+	return &ch, nil
+}
+
+func (s *SQLStore) ListNotificationChannels(ctx context.Context) ([]NotificationChannel, error) {
+	rows, err := s.readDB.QueryContext(ctx, "SELECT "+notificationChannelSelectCols+" FROM notification_channels ORDER BY id DESC")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]NotificationChannel, 0)
+	for rows.Next() {
+		ch, err := scanNotificationChannel(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *ch)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLStore) GetNotificationChannel(ctx context.Context, id int64) (*NotificationChannel, error) {
+	row := s.readDB.QueryRowContext(ctx, s.dialect.Rebind("SELECT "+notificationChannelSelectCols+" FROM notification_channels WHERE id = ?"), id)
+	ch, err := scanNotificationChannel(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return ch, err
+}
+
+func (s *SQLStore) CreateNotificationChannel(ctx context.Context, ch *NotificationChannel) (*NotificationChannel, error) {
+	now := time.Now().UTC().Format(time.RFC3339)
+	events := ch.Events
+	if len(events) == 0 {
+		events = []string{"*"}
+	}
+	id, err := s.insertAndID(ctx, s.writeDB,
+		`INSERT INTO notification_channels (name, provider, config_json, events_json, is_active, created_by, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		ch.Name, ch.Provider, encodeStringMap(ch.Config), encodeStringSlice(events), boolToInt(ch.IsActive), nullableID(ch.CreatedBy), now,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return s.GetNotificationChannel(ctx, id)
+}
+
+func (s *SQLStore) UpdateNotificationChannel(ctx context.Context, ch *NotificationChannel) (*NotificationChannel, error) {
+	events := ch.Events
+	if len(events) == 0 {
+		events = []string{"*"}
+	}
+	res, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind(`
+		UPDATE notification_channels SET name = ?, provider = ?, config_json = ?, events_json = ?, is_active = ?
+		WHERE id = ?`),
+		ch.Name, ch.Provider, encodeStringMap(ch.Config), encodeStringSlice(events), boolToInt(ch.IsActive), ch.ID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return nil, ErrNotFound
+	}
+	return s.GetNotificationChannel(ctx, ch.ID)
+}
+
+func (s *SQLStore) DeleteNotificationChannel(ctx context.Context, id int64) error {
+	res, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind("DELETE FROM notification_channels WHERE id = ?"), id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *SQLStore) UpdateNotificationChannelDelivery(ctx context.Context, id int64, status, errMsg, triggeredAt string) error {
+	res, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind(`
+		UPDATE notification_channels SET last_status = ?, last_error = ?, last_triggered_at = ?
+		WHERE id = ?`),
+		status, errMsg, triggeredAt, id,
+	)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // --- Stats & Audit ---
 
 func (s *SQLStore) GetDashboardStats(ctx context.Context, userID int64, todayISO string) (*DashboardStats, error) {
@@ -1903,4 +2055,420 @@ func (s *SQLStore) ListAutomationRuns(ctx context.Context, ruleID int64, limit i
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// --- Attachments ---
+
+const attachmentSelectCols = `id, target_type, target_id, filename, stored_name, mime_type, size_bytes, uploader_id, uploader_name, created_at`
+
+func scanAttachment(scanner interface{ Scan(...any) error }) (*Attachment, error) {
+	var a Attachment
+	var uploaderID sql.NullInt64
+	if err := scanner.Scan(
+		&a.ID, &a.TargetType, &a.TargetID, &a.Filename, &a.StoredName,
+		&a.MimeType, &a.SizeBytes, &uploaderID, &a.UploaderName, &a.CreatedAt,
+	); err != nil {
+		return nil, err
+	}
+	a.UploaderID = toNullInt64Ptr(uploaderID)
+	return &a, nil
+}
+
+func (s *SQLStore) ListAttachments(ctx context.Context, targetType string, targetID int64) ([]Attachment, error) {
+	rows, err := s.readDB.QueryContext(ctx, s.dialect.Rebind(
+		"SELECT "+attachmentSelectCols+" FROM attachments WHERE target_type = ? AND target_id = ? ORDER BY id DESC"),
+		targetType, targetID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]Attachment, 0)
+	for rows.Next() {
+		a, err := scanAttachment(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *a)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLStore) GetAttachment(ctx context.Context, id int64) (*Attachment, error) {
+	row := s.readDB.QueryRowContext(ctx, s.dialect.Rebind(
+		"SELECT "+attachmentSelectCols+" FROM attachments WHERE id = ?"), id)
+	a, err := scanAttachment(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return a, err
+}
+
+func (s *SQLStore) CreateAttachment(ctx context.Context, a *Attachment) (*Attachment, error) {
+	now := time.Now().UTC().Format(time.RFC3339)
+	mimeType := strings.TrimSpace(a.MimeType)
+	if mimeType == "" {
+		mimeType = "application/octet-stream"
+	}
+	id, err := s.insertAndID(ctx, s.writeDB,
+		`INSERT INTO attachments (target_type, target_id, filename, stored_name, mime_type, size_bytes, uploader_id, uploader_name, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.TargetType, a.TargetID, a.Filename, a.StoredName, mimeType, a.SizeBytes, nullableID(a.UploaderID), a.UploaderName, now,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return s.GetAttachment(ctx, id)
+}
+
+func (s *SQLStore) UpdateAttachmentSize(ctx context.Context, id int64, sizeBytes int64) error {
+	res, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind(
+		"UPDATE attachments SET size_bytes = ? WHERE id = ?"), sizeBytes, id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *SQLStore) DeleteAttachment(ctx context.Context, id int64) error {
+	res, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind(
+		"DELETE FROM attachments WHERE id = ?"), id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// --- Calendar Events & Meeting Polls ---
+
+const calendarEventSelectCols = `id, project_id, title, description, event_type, start_time, end_time, all_day, location, creator_id, creator_name, created_at`
+
+func scanCalendarEvent(scanner interface{ Scan(...any) error }) (*CalendarEvent, error) {
+	var ev CalendarEvent
+	var allDay int
+	var creatorID sql.NullInt64
+	if err := scanner.Scan(
+		&ev.ID, &ev.ProjectID, &ev.Title, &ev.Description, &ev.EventType,
+		&ev.StartTime, &ev.EndTime, &allDay, &ev.Location,
+		&creatorID, &ev.CreatorName, &ev.CreatedAt,
+	); err != nil {
+		return nil, err
+	}
+	ev.AllDay = allDay != 0
+	ev.CreatorID = toNullInt64Ptr(creatorID)
+	return &ev, nil
+}
+
+func (s *SQLStore) ListCalendarEvents(ctx context.Context, projectID int64) ([]CalendarEvent, error) {
+	var rows *sql.Rows
+	var err error
+	if projectID > 0 {
+		rows, err = s.readDB.QueryContext(ctx, s.dialect.Rebind(
+			"SELECT "+calendarEventSelectCols+" FROM calendar_events WHERE project_id = ? ORDER BY start_time ASC, id ASC"),
+			projectID,
+		)
+	} else {
+		rows, err = s.readDB.QueryContext(ctx,
+			"SELECT "+calendarEventSelectCols+" FROM calendar_events ORDER BY start_time ASC, id ASC")
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]CalendarEvent, 0)
+	for rows.Next() {
+		ev, err := scanCalendarEvent(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *ev)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLStore) GetCalendarEvent(ctx context.Context, id int64) (*CalendarEvent, error) {
+	row := s.readDB.QueryRowContext(ctx, s.dialect.Rebind(
+		"SELECT "+calendarEventSelectCols+" FROM calendar_events WHERE id = ?"), id)
+	ev, err := scanCalendarEvent(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return ev, err
+}
+
+func (s *SQLStore) CreateCalendarEvent(ctx context.Context, ev *CalendarEvent) (*CalendarEvent, error) {
+	now := time.Now().UTC().Format(time.RFC3339)
+	projectID := ev.ProjectID
+	if projectID <= 0 {
+		projectID = 1
+	}
+	eventType := strings.TrimSpace(ev.EventType)
+	if eventType == "" {
+		eventType = "meeting"
+	}
+	id, err := s.insertAndID(ctx, s.writeDB,
+		`INSERT INTO calendar_events (project_id, title, description, event_type, start_time, end_time, all_day, location, creator_id, creator_name, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		projectID, ev.Title, ev.Description, eventType, ev.StartTime, ev.EndTime,
+		boolToInt(ev.AllDay), ev.Location, nullableID(ev.CreatorID), ev.CreatorName, now,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return s.GetCalendarEvent(ctx, id)
+}
+
+func (s *SQLStore) UpdateCalendarEvent(ctx context.Context, ev *CalendarEvent) (*CalendarEvent, error) {
+	projectID := ev.ProjectID
+	if projectID <= 0 {
+		projectID = 1
+	}
+	eventType := strings.TrimSpace(ev.EventType)
+	if eventType == "" {
+		eventType = "meeting"
+	}
+	res, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind(
+		`UPDATE calendar_events
+		 SET project_id = ?, title = ?, description = ?, event_type = ?, start_time = ?, end_time = ?, all_day = ?, location = ?
+		 WHERE id = ?`),
+		projectID, ev.Title, ev.Description, eventType, ev.StartTime, ev.EndTime,
+		boolToInt(ev.AllDay), ev.Location, ev.ID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return nil, ErrNotFound
+	}
+	return s.GetCalendarEvent(ctx, ev.ID)
+}
+
+func (s *SQLStore) DeleteCalendarEvent(ctx context.Context, id int64) error {
+	res, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind(
+		"DELETE FROM calendar_events WHERE id = ?"), id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+const meetingPollSelectCols = `id, project_id, title, description, location, slots_json, status, scheduled_slot_id, scheduled_event_id, creator_id, creator_name, created_at`
+
+func encodeMeetingPollSlots(slots []MeetingPollSlot) string {
+	if len(slots) == 0 {
+		return "[]"
+	}
+	b, err := json.Marshal(slots)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
+}
+
+func decodeMeetingPollSlots(raw string) []MeetingPollSlot {
+	if strings.TrimSpace(raw) == "" {
+		return []MeetingPollSlot{}
+	}
+	var out []MeetingPollSlot
+	if err := json.Unmarshal([]byte(raw), &out); err != nil || out == nil {
+		return []MeetingPollSlot{}
+	}
+	return out
+}
+
+func scanMeetingPoll(scanner interface{ Scan(...any) error }) (*MeetingPoll, error) {
+	var p MeetingPoll
+	var slotsRaw string
+	var scheduledEventID, creatorID sql.NullInt64
+	if err := scanner.Scan(
+		&p.ID, &p.ProjectID, &p.Title, &p.Description, &p.Location,
+		&slotsRaw, &p.Status, &p.ScheduledSlotID, &scheduledEventID,
+		&creatorID, &p.CreatorName, &p.CreatedAt,
+	); err != nil {
+		return nil, err
+	}
+	p.Slots = decodeMeetingPollSlots(slotsRaw)
+	p.Votes = []MeetingPollVote{}
+	p.ScheduledEventID = toNullInt64Ptr(scheduledEventID)
+	p.CreatorID = toNullInt64Ptr(creatorID)
+	return &p, nil
+}
+
+func scanMeetingPollVote(scanner interface{ Scan(...any) error }) (*MeetingPollVote, error) {
+	var v MeetingPollVote
+	var slotIDsRaw string
+	if err := scanner.Scan(&v.PollID, &v.UserID, &v.UserName, &slotIDsRaw, &v.UpdatedAt); err != nil {
+		return nil, err
+	}
+	v.SlotIDs = decodeStringSlice(slotIDsRaw)
+	return &v, nil
+}
+
+func (s *SQLStore) ListMeetingPolls(ctx context.Context, projectID int64) ([]MeetingPoll, error) {
+	var rows *sql.Rows
+	var err error
+	if projectID > 0 {
+		rows, err = s.readDB.QueryContext(ctx, s.dialect.Rebind(
+			"SELECT "+meetingPollSelectCols+" FROM meeting_polls WHERE project_id = ? ORDER BY id DESC"),
+			projectID,
+		)
+	} else {
+		rows, err = s.readDB.QueryContext(ctx,
+			"SELECT "+meetingPollSelectCols+" FROM meeting_polls ORDER BY id DESC")
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]MeetingPoll, 0)
+	pollIndex := make(map[int64]int)
+	var placeholders []string
+	var args []any
+	for rows.Next() {
+		p, err := scanMeetingPoll(rows)
+		if err != nil {
+			return nil, err
+		}
+		pollIndex[p.ID] = len(out)
+		out = append(out, *p)
+		placeholders = append(placeholders, "?")
+		args = append(args, p.ID)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(out) == 0 {
+		return out, nil
+	}
+
+	vRows, err := s.readDB.QueryContext(ctx, s.dialect.Rebind(
+		"SELECT poll_id, user_id, user_name, slot_ids_json, updated_at FROM meeting_poll_votes WHERE poll_id IN ("+strings.Join(placeholders, ",")+") ORDER BY updated_at ASC, user_id ASC"),
+		args...,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer vRows.Close()
+	for vRows.Next() {
+		v, err := scanMeetingPollVote(vRows)
+		if err != nil {
+			return nil, err
+		}
+		if idx, ok := pollIndex[v.PollID]; ok {
+			out[idx].Votes = append(out[idx].Votes, *v)
+		}
+	}
+	return out, vRows.Err()
+}
+
+func (s *SQLStore) GetMeetingPoll(ctx context.Context, id int64) (*MeetingPoll, error) {
+	row := s.readDB.QueryRowContext(ctx, s.dialect.Rebind(
+		"SELECT "+meetingPollSelectCols+" FROM meeting_polls WHERE id = ?"), id)
+	p, err := scanMeetingPoll(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	vRows, err := s.readDB.QueryContext(ctx, s.dialect.Rebind(
+		"SELECT poll_id, user_id, user_name, slot_ids_json, updated_at FROM meeting_poll_votes WHERE poll_id = ? ORDER BY updated_at ASC, user_id ASC"), id)
+	if err != nil {
+		return nil, err
+	}
+	defer vRows.Close()
+	for vRows.Next() {
+		v, err := scanMeetingPollVote(vRows)
+		if err != nil {
+			return nil, err
+		}
+		p.Votes = append(p.Votes, *v)
+	}
+	if err := vRows.Err(); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+func (s *SQLStore) CreateMeetingPoll(ctx context.Context, p *MeetingPoll) (*MeetingPoll, error) {
+	now := time.Now().UTC().Format(time.RFC3339)
+	projectID := p.ProjectID
+	if projectID <= 0 {
+		projectID = 1
+	}
+	status := strings.TrimSpace(p.Status)
+	if status == "" {
+		status = "open"
+	}
+	id, err := s.insertAndID(ctx, s.writeDB,
+		`INSERT INTO meeting_polls (project_id, title, description, location, slots_json, status, scheduled_slot_id, scheduled_event_id, creator_id, creator_name, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		projectID, p.Title, p.Description, p.Location, encodeMeetingPollSlots(p.Slots),
+		status, p.ScheduledSlotID, nullableID(p.ScheduledEventID), nullableID(p.CreatorID), p.CreatorName, now,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return s.GetMeetingPoll(ctx, id)
+}
+
+func (s *SQLStore) UpsertMeetingPollVote(ctx context.Context, v *MeetingPollVote) error {
+	now := time.Now().UTC().Format(time.RFC3339)
+	_, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind(
+		`INSERT INTO meeting_poll_votes (poll_id, user_id, user_name, slot_ids_json, updated_at)
+		 VALUES (?, ?, ?, ?, ?)
+		 ON CONFLICT(poll_id, user_id) DO UPDATE SET
+		 user_name = excluded.user_name,
+		 slot_ids_json = excluded.slot_ids_json,
+		 updated_at = excluded.updated_at`),
+		v.PollID, v.UserID, v.UserName, encodeStringSlice(v.SlotIDs), now,
+	)
+	return err
+}
+
+func (s *SQLStore) FinalizeMeetingPoll(ctx context.Context, pollID int64, slotID string, eventID int64) (*MeetingPoll, error) {
+	res, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind(
+		`UPDATE meeting_polls
+		 SET status = 'scheduled', scheduled_slot_id = ?, scheduled_event_id = ?
+		 WHERE id = ? AND status = 'open'`),
+		slotID, eventID, pollID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		if _, gErr := s.GetMeetingPoll(ctx, pollID); errors.Is(gErr, ErrNotFound) {
+			return nil, ErrNotFound
+		}
+		return nil, ErrInvalidState
+	}
+	return s.GetMeetingPoll(ctx, pollID)
+}
+
+func (s *SQLStore) DeleteMeetingPoll(ctx context.Context, id int64) error {
+	res, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind(
+		"DELETE FROM meeting_polls WHERE id = ?"), id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }

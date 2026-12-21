@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -71,8 +72,10 @@ func newTestServerWithOptions(t *testing.T, allowPrivateWebhooks bool) (*Server,
 	sseBroker := events.NewSSEBroker()
 	dispatcher := notify.NewDispatcher(logger)
 	webhookNotifier := notify.NewWebhookNotifier(st, allowPrivateWebhooks, nil)
+	channelNotifier := notify.NewChannelNotifier(st, allowPrivateWebhooks, nil)
 	dispatcher.Register(notify.NewInAppNotifier(st))
 	dispatcher.Register(webhookNotifier)
+	dispatcher.Register(channelNotifier)
 	autoEngine := automation.NewEngine(st, bus, webhookNotifier, logger)
 	bus.Subscribe("sse", sseBroker.HandleEvent)
 	bus.Subscribe("notify", dispatcher.HandleEvent)
@@ -87,6 +90,8 @@ func newTestServerWithOptions(t *testing.T, allowPrivateWebhooks bool) (*Server,
 		BackupDir:            backupDir,
 		BackupIntervalHours:  24,
 		BackupRetainDays:     14,
+		UploadDir:            t.TempDir(),
+		MaxUploadMB:          20,
 	}
 	backupMgr := &backup.Manager{
 		Store:         st,
@@ -109,6 +114,7 @@ func newTestServerWithOptions(t *testing.T, allowPrivateWebhooks bool) (*Server,
 		SSE:        sseBroker,
 		Notify:     dispatcher,
 		Webhook:    webhookNotifier,
+		Channels:   channelNotifier,
 		Automation: autoEngine,
 		Backup:     backupMgr,
 	}
@@ -1291,8 +1297,10 @@ func newEmptyTestServer(t *testing.T) (*Server, http.Handler, store.Store) {
 	sseBroker := events.NewSSEBroker()
 	dispatcher := notify.NewDispatcher(logger)
 	webhookNotifier := notify.NewWebhookNotifier(st, false, nil)
+	channelNotifier := notify.NewChannelNotifier(st, false, nil)
 	dispatcher.Register(notify.NewInAppNotifier(st))
 	dispatcher.Register(webhookNotifier)
+	dispatcher.Register(channelNotifier)
 	autoEngine := automation.NewEngine(st, bus, webhookNotifier, logger)
 	bus.Subscribe("sse", sseBroker.HandleEvent)
 	bus.Subscribe("notify", dispatcher.HandleEvent)
@@ -1306,6 +1314,8 @@ func newEmptyTestServer(t *testing.T) (*Server, http.Handler, store.Store) {
 		BackupDir:           backupDir,
 		BackupIntervalHours: 24,
 		BackupRetainDays:    14,
+		UploadDir:           t.TempDir(),
+		MaxUploadMB:         20,
 	}
 	backupMgr := &backup.Manager{
 		Store:         st,
@@ -1328,6 +1338,7 @@ func newEmptyTestServer(t *testing.T) (*Server, http.Handler, store.Store) {
 		SSE:        sseBroker,
 		Notify:     dispatcher,
 		Webhook:    webhookNotifier,
+		Channels:   channelNotifier,
 		Automation: autoEngine,
 		Backup:     backupMgr,
 	}
@@ -1756,5 +1767,600 @@ func TestEdgeCasesCSVFormulaAndDisabledApprover(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &approvedDetail)
 	if approvedDetail.Status != "approved" || !strings.Contains(approvedDetail.Remark, "[管理员代处理]") {
 		t.Fatalf("unexpected fallback result: %+v", approvedDetail)
+	}
+}
+
+func TestNotificationChannelsAPI(t *testing.T) {
+	_, h, st := newTestServerWithOptions(t, true)
+	adminCookie := loginCookie(t, h, "admin", "admin123456")
+
+	// Create a non-admin member to verify RBAC enforcement.
+	rec := doJSON(h, "POST", "/api/users", map[string]any{
+		"username": "ch_member", "name": "渠道成员", "password": "memberpass123", "is_admin": false,
+	}, adminCookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create member failed: %d %s", rec.Code, rec.Body.String())
+	}
+	memberCookie := loginCookie(t, h, "ch_member", "memberpass123")
+
+	for _, tc := range []struct {
+		method string
+		path   string
+	}{
+		{"GET", "/api/notification-channels"},
+		{"POST", "/api/notification-channels"},
+		{"PUT", "/api/notification-channels/1"},
+		{"DELETE", "/api/notification-channels/1"},
+		{"POST", "/api/notification-channels/1/test"},
+	} {
+		if r := doJSON(h, tc.method, tc.path, map[string]any{}, memberCookie); r.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 for member on %s %s, got %d %s", tc.method, tc.path, r.Code, r.Body.String())
+		}
+	}
+
+	var (
+		mu       sync.Mutex
+		received []map[string]any
+	)
+	feishuSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		received = append(received, body)
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"code":0}`))
+	}))
+	defer feishuSrv.Close()
+
+	// Create notification channel with secret.
+	const initialSecret = "feishu-secret-abc"
+	rec = doJSON(h, "POST", "/api/notification-channels", map[string]any{
+		"name":      "研发群飞书",
+		"provider":  "feishu",
+		"config":    map[string]string{"webhook_url": feishuSrv.URL, "secret": initialSecret},
+		"events":    []string{"*"},
+		"is_active": true,
+	}, adminCookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create channel failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var created store.NotificationChannel
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	if created.ID <= 0 || created.Config["secret"] != "******" {
+		t.Fatalf("expected masked secret on create, got %+v", created)
+	}
+
+	// List masks secrets.
+	rec = doJSON(h, "GET", "/api/notification-channels", nil, adminCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list channels failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var listResp struct {
+		Items []store.NotificationChannel `json:"items"`
+		Total int                         `json:"total"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &listResp)
+	if listResp.Total != 1 || len(listResp.Items) != 1 || listResp.Items[0].Config["secret"] != "******" {
+		t.Fatalf("expected 1 channel with masked secret, got %+v", listResp)
+	}
+
+	// Update with "******" preserves existing secret.
+	rec = doJSON(h, "PUT", fmt.Sprintf("/api/notification-channels/%d", created.ID), map[string]any{
+		"name":   "研发群飞书-已更新",
+		"config": map[string]string{"webhook_url": feishuSrv.URL, "secret": "******"},
+	}, adminCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update channel with mask failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var updated store.NotificationChannel
+	_ = json.Unmarshal(rec.Body.Bytes(), &updated)
+	if updated.Config["secret"] != "******" || updated.Name != "研发群飞书-已更新" {
+		t.Fatalf("unexpected update response: %+v", updated)
+	}
+	stored, err := st.GetNotificationChannel(context.Background(), created.ID)
+	if err != nil || stored.Config["secret"] != initialSecret {
+		t.Fatalf("expected stored secret preserved after ****** update, got %v err=%v", stored, err)
+	}
+
+	// Update omitting secret also preserves existing secret.
+	rec = doJSON(h, "PUT", fmt.Sprintf("/api/notification-channels/%d", created.ID), map[string]any{
+		"config": map[string]string{"webhook_url": feishuSrv.URL},
+	}, adminCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update channel omitting secret failed: %d %s", rec.Code, rec.Body.String())
+	}
+	stored, err = st.GetNotificationChannel(context.Background(), created.ID)
+	if err != nil || stored.Config["secret"] != initialSecret {
+		t.Fatalf("expected stored secret preserved when omitted, got %v err=%v", stored, err)
+	}
+
+	// Test delivery endpoint.
+	rec = doJSON(h, "POST", fmt.Sprintf("/api/notification-channels/%d/test", created.ID), nil, adminCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("test channel failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var testResp struct {
+		OK      bool                      `json:"ok"`
+		Status  string                    `json:"status"`
+		Error   string                    `json:"error"`
+		Channel store.NotificationChannel `json:"channel"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &testResp)
+	if !testResp.OK || testResp.Status != "success" || testResp.Channel.Config["secret"] != "******" {
+		t.Fatalf("unexpected test response: %+v", testResp)
+	}
+	mu.Lock()
+	gotCount := len(received)
+	var firstPayload map[string]any
+	if gotCount > 0 {
+		firstPayload = received[0]
+	}
+	mu.Unlock()
+	if gotCount != 1 || firstPayload["sign"] == "" || firstPayload["timestamp"] == "" {
+		t.Fatalf("expected signed feishu payload, got count=%d payload=%+v", gotCount, firstPayload)
+	}
+
+	// Delete channel.
+	rec = doJSON(h, "DELETE", fmt.Sprintf("/api/notification-channels/%d", created.ID), nil, adminCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delete channel failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if _, err := st.GetNotificationChannel(context.Background(), created.ID); err == nil {
+		t.Fatalf("expected channel to be deleted")
+	}
+
+	// Audit logs contain create/update/delete/test actions.
+	logs, err := st.ListAuditLogs(context.Background(), 50)
+	if err != nil {
+		t.Fatalf("list audit logs: %v", err)
+	}
+	seenActions := map[string]bool{}
+	for _, l := range logs {
+		seenActions[l.Action] = true
+	}
+	for _, want := range []string{
+		"create_notification_channel",
+		"update_notification_channel",
+		"test_notification_channel",
+		"delete_notification_channel",
+	} {
+		if !seenActions[want] {
+			t.Fatalf("expected audit action %q to be recorded, got %+v", want, seenActions)
+		}
+	}
+
+	// SSRF block when AllowPrivateWebhooks=false.
+	_, strictHandler, _ := newTestServerWithOptions(t, false)
+	strictAdminCookie := loginCookie(t, strictHandler, "admin", "admin123456")
+	rec = doJSON(strictHandler, "POST", "/api/notification-channels", map[string]any{
+		"name":     "SSRF Feishu",
+		"provider": "feishu",
+		"config":   map[string]string{"webhook_url": "http://127.0.0.1:9999/hook"},
+	}, strictAdminCookie)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 SSRF block on 127.0.0.1, got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func doMultipartUpload(handler http.Handler, path string, fields map[string]string, fieldName, filename string, fileData []byte, cookie *http.Cookie) *httptest.ResponseRecorder {
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	for k, v := range fields {
+		_ = writer.WriteField(k, v)
+	}
+	if filename != "" {
+		part, _ := writer.CreateFormFile(fieldName, filename)
+		_, _ = part.Write(fileData)
+	}
+	_ = writer.Close()
+
+	req := httptest.NewRequest("POST", path, &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.RemoteAddr = "127.0.0.1:12345"
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestAttachmentsLifecycleAndSecurity(t *testing.T) {
+	_, h, st := newTestServer(t)
+	adminCookie := loginCookie(t, h, "admin", "admin123456")
+
+	_, uploaderCookie := createAndActivateUser(t, h, adminCookie, "att_uploader", "附件上传者", "20260001")
+	_, otherCookie := createAndActivateUser(t, h, adminCookie, "att_other", "其他成员", "20260002")
+
+	// Create a task to attach files to.
+	rec := doJSON(h, "POST", "/api/tasks", map[string]any{
+		"title":    "附件测试任务",
+		"priority": "medium",
+	}, uploaderCookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create task failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var taskResp struct {
+		ID int64 `json:"id"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &taskResp)
+	if taskResp.ID <= 0 {
+		t.Fatalf("invalid created task id: %s", rec.Body.String())
+	}
+
+	// 1. Upload .md attachment -> 201.
+	initialMD := []byte("# Initial Notes\nHello TeamBoard\n")
+	rec = doMultipartUpload(h, "/api/attachments", map[string]string{
+		"target_type": "task",
+		"target_id":   fmt.Sprintf("%d", taskResp.ID),
+	}, "file", "notes.md", initialMD, uploaderCookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("upload .md failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "stored_name") {
+		t.Fatalf("stored_name must not be leaked in JSON response: %s", rec.Body.String())
+	}
+	var uploadResp struct {
+		Attachment store.Attachment `json:"attachment"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &uploadResp)
+	mdAtt := uploadResp.Attachment
+	if mdAtt.ID <= 0 || mdAtt.Filename != "notes.md" || mdAtt.SizeBytes != int64(len(initialMD)) {
+		t.Fatalf("unexpected uploaded md attachment: %+v", mdAtt)
+	}
+
+	// 2. List attachments -> 1 item.
+	rec = doJSON(h, "GET", fmt.Sprintf("/api/attachments?target_type=task&target_id=%d", taskResp.ID), nil, otherCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list attachments failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var listResp struct {
+		Items       []store.Attachment `json:"items"`
+		Total       int                `json:"total"`
+		MaxUploadMB int                `json:"max_upload_mb"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &listResp)
+	if listResp.Total != 1 || len(listResp.Items) != 1 || listResp.MaxUploadMB != 20 {
+		t.Fatalf("unexpected list response: %+v", listResp)
+	}
+
+	// 3. Download -> exact content + security headers.
+	rec = doJSON(h, "GET", fmt.Sprintf("/api/attachments/%d/download", mdAtt.ID), nil, otherCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("download failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec.Body.String() != string(initialMD) {
+		t.Fatalf("downloaded content mismatch: got %q want %q", rec.Body.String(), string(initialMD))
+	}
+	if rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("missing nosniff header")
+	}
+	if !strings.HasPrefix(rec.Header().Get("Content-Disposition"), `attachment; filename="notes.md"`) {
+		t.Fatalf("unexpected Content-Disposition: %q", rec.Header().Get("Content-Disposition"))
+	}
+
+	// Inline preview for safe .md extension.
+	rec = doJSON(h, "GET", fmt.Sprintf("/api/attachments/%d/download?inline=1", mdAtt.ID), nil, otherCookie)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Disposition") != "inline" {
+		t.Fatalf("expected inline disposition, got code=%d cd=%q", rec.Code, rec.Header().Get("Content-Disposition"))
+	}
+
+	// 4. Online edit via PUT /content -> 200 & updated content + size.
+	updatedMD := "# Updated Notes\nEdited online!\n"
+	rec = doJSON(h, "PUT", fmt.Sprintf("/api/attachments/%d/content", mdAtt.ID), map[string]any{
+		"content": updatedMD,
+	}, otherCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("edit content failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var editResp struct {
+		Attachment store.Attachment `json:"attachment"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &editResp)
+	if editResp.Attachment.SizeBytes != int64(len(updatedMD)) {
+		t.Fatalf("expected updated size %d, got %d", len(updatedMD), editResp.Attachment.SizeBytes)
+	}
+
+	rec = doJSON(h, "GET", fmt.Sprintf("/api/attachments/%d/download", mdAtt.ID), nil, uploaderCookie)
+	if rec.Code != http.StatusOK || rec.Body.String() != updatedMD {
+		t.Fatalf("expected updated download content %q, got code=%d body=%q", updatedMD, rec.Code, rec.Body.String())
+	}
+
+	// 5. Reject .html and .svg uploads -> 422.
+	for _, badName := range []string{"evil.html", "vector.svg"} {
+		rec = doMultipartUpload(h, "/api/attachments", map[string]string{
+			"target_type": "task",
+			"target_id":   fmt.Sprintf("%d", taskResp.ID),
+		}, "file", badName, []byte("<script>alert(1)</script>"), uploaderCookie)
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("expected 422 for %s, got %d %s", badName, rec.Code, rec.Body.String())
+		}
+	}
+
+	// 6. Upload .png and reject PUT /content -> 400.
+	pngBytes := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
+	rec = doMultipartUpload(h, "/api/attachments", map[string]string{
+		"target_type": "task",
+		"target_id":   fmt.Sprintf("%d", taskResp.ID),
+	}, "file", "preview.png", pngBytes, uploaderCookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("upload .png failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var pngResp struct {
+		Attachment store.Attachment `json:"attachment"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &pngResp)
+	pngAtt := pngResp.Attachment
+
+	rec = doJSON(h, "PUT", fmt.Sprintf("/api/attachments/%d/content", pngAtt.ID), map[string]any{
+		"content": "cannot edit binary",
+	}, uploaderCookie)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for PUT /content on .png, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 7. Non-uploader non-admin delete -> 403.
+	rec = doJSON(h, "DELETE", fmt.Sprintf("/api/attachments/%d", mdAtt.ID), nil, otherCookie)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for non-uploader non-admin delete, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 8. Uploader delete -> 200 and subsequent download -> 404.
+	rec = doJSON(h, "DELETE", fmt.Sprintf("/api/attachments/%d", mdAtt.ID), nil, uploaderCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for uploader delete, got %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(h, "GET", fmt.Sprintf("/api/attachments/%d/download", mdAtt.ID), nil, uploaderCookie)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 after uploader delete, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 9. Admin delete -> 200 and subsequent download -> 404.
+	rec = doJSON(h, "DELETE", fmt.Sprintf("/api/attachments/%d", pngAtt.ID), nil, adminCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for admin delete, got %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(h, "GET", fmt.Sprintf("/api/attachments/%d/download", pngAtt.ID), nil, adminCookie)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 after admin delete, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Verify audit logs were recorded.
+	logs, err := st.ListAuditLogs(context.Background(), 50)
+	if err != nil {
+		t.Fatalf("list audit logs: %v", err)
+	}
+	seenActions := map[string]bool{}
+	for _, l := range logs {
+		seenActions[l.Action] = true
+	}
+	for _, want := range []string{"attachment_upload", "attachment_edit", "attachment_delete"} {
+		if !seenActions[want] {
+			t.Fatalf("expected audit action %q, got %+v", want, seenActions)
+		}
+	}
+}
+
+func TestCalendarEventsPollsAndICSFeed(t *testing.T) {
+	_, h, st := newTestServer(t)
+	adminCookie := loginCookie(t, h, "admin", "admin123456")
+
+	user1ID, user1Cookie := createAndActivateUser(t, h, adminCookie, "cal_u1", "日程发起人", "20260101")
+	user2ID, user2Cookie := createAndActivateUser(t, h, adminCookie, "cal_u2", "会议参与者", "20260102")
+
+	// 1. Create a task with due_date and a calendar event (with ICS special chars).
+	dueDate := time.Now().AddDate(0, 0, 2).Format("2006-01-02")
+	rec := doJSON(h, "POST", "/api/tasks", map[string]any{
+		"title":    "日历联动任务",
+		"due_date": dueDate,
+		"priority": "high",
+	}, user1Cookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create task failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSON(h, "POST", "/api/calendar/events", map[string]any{
+		"title":       "里程碑评审, 第一阶段; 全员",
+		"description": "第一行\n第二行",
+		"event_type":  "milestone",
+		"start_time":  "2026-06-15T10:00:00Z",
+		"end_time":    "2026-06-15T11:30:00Z",
+		"location":    "线上会议室, A1",
+	}, user1Cookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create calendar event failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var evResp struct {
+		Event store.CalendarEvent `json:"event"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &evResp)
+	if evResp.Event.ID <= 0 || evResp.Event.EventType != "milestone" {
+		t.Fatalf("unexpected created event: %+v", evResp.Event)
+	}
+
+	// Non-creator non-admin cannot update or delete event -> 403.
+	rec = doJSON(h, "PUT", fmt.Sprintf("/api/calendar/events/%d", evResp.Event.ID), map[string]any{
+		"title": "越权修改",
+	}, user2Cookie)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for non-creator update, got %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(h, "DELETE", fmt.Sprintf("/api/calendar/events/%d", evResp.Event.ID), nil, user2Cookie)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for non-creator delete, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Seed an approved leave flow and verify overview returns events, due tasks, and leaves.
+	tpls, err := st.ListFlowTemplates(context.Background())
+	if err != nil {
+		t.Fatalf("list flow templates: %v", err)
+	}
+	var leaveTplID int64
+	for _, tpl := range tpls {
+		if strings.Contains(tpl.Name, "请假") {
+			leaveTplID = tpl.ID
+			break
+		}
+	}
+	if leaveTplID <= 0 {
+		t.Fatalf("expected seeded leave flow template")
+	}
+	leaveDet, err := st.CreateFlowInstance(context.Background(), &store.FlowInstance{
+		TemplateID:   leaveTplID,
+		Title:        "事假两天",
+		ApplicantID:  user2ID,
+		FormDataJSON: `{"title":"事假两天","start_date":"2026-06-20","end_date":"2026-06-21"}`,
+		DueDate:      "2026-06-20",
+	}, []int64{user1ID}, nil, false)
+	if err != nil {
+		t.Fatalf("create leave flow: %v", err)
+	}
+	if _, err := st.TransitionFlow(context.Background(), leaveDet.ID, user1ID, "approve", "同意"); err != nil {
+		t.Fatalf("approve leave flow: %v", err)
+	}
+
+	rec = doJSON(h, "GET", "/api/calendar/overview", nil, user2Cookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("overview failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var overviewResp struct {
+		Events []store.CalendarEvent `json:"events"`
+		Tasks  []store.Task          `json:"tasks"`
+		Leaves []calendarLeaveItem   `json:"leaves"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &overviewResp)
+	if len(overviewResp.Events) != 1 || overviewResp.Events[0].ID != evResp.Event.ID {
+		t.Fatalf("expected 1 event in overview, got %+v", overviewResp.Events)
+	}
+	if len(overviewResp.Tasks) != 1 || overviewResp.Tasks[0].Title != "日历联动任务" {
+		t.Fatalf("expected 1 task with due_date in overview, got %+v", overviewResp.Tasks)
+	}
+	if len(overviewResp.Leaves) != 1 || overviewResp.Leaves[0].StartDate != "2026-06-20" || overviewResp.Leaves[0].EndDate != "2026-06-21" {
+		t.Fatalf("expected 1 approved leave in overview, got %+v", overviewResp.Leaves)
+	}
+
+	// 2. Create meeting poll with 2 slots (auto-assigned s1, s2).
+	rec = doJSON(h, "POST", "/api/calendar/polls", map[string]any{
+		"title":       "架构评审会议",
+		"description": "讨论 M3C 方案",
+		"location":    "腾讯会议 888",
+		"slots": []map[string]string{
+			{"start": "2026-06-16T09:00:00Z", "end": "2026-06-16T10:00:00Z", "label": "周二上午"},
+			{"start": "2026-06-17T14:00:00Z", "end": "2026-06-17T15:00:00Z", "label": "周三下午"},
+		},
+	}, user1Cookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create poll failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var pollResp struct {
+		Poll store.MeetingPoll `json:"poll"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &pollResp)
+	poll := pollResp.Poll
+	if poll.ID <= 0 || len(poll.Slots) != 2 || poll.Slots[0].ID != "s1" || poll.Slots[1].ID != "s2" || poll.Status != "open" {
+		t.Fatalf("unexpected created poll: %+v", poll)
+	}
+
+	// Two users vote on the poll (including vote upsert).
+	rec = doJSON(h, "POST", fmt.Sprintf("/api/calendar/polls/%d/vote", poll.ID), map[string]any{
+		"slot_ids": []string{"s1", "s2"},
+	}, user1Cookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("user1 vote failed: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(h, "POST", fmt.Sprintf("/api/calendar/polls/%d/vote", poll.ID), map[string]any{
+		"slot_ids": []string{"s2"},
+	}, user2Cookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("user2 vote failed: %d %s", rec.Code, rec.Body.String())
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &pollResp)
+	if len(pollResp.Poll.Votes) != 2 {
+		t.Fatalf("expected 2 votes on poll, got %+v", pollResp.Poll.Votes)
+	}
+
+	// Non-creator non-admin cannot finalize -> 403.
+	rec = doJSON(h, "POST", fmt.Sprintf("/api/calendar/polls/%d/finalize", poll.ID), map[string]any{
+		"slot_id": "s2",
+	}, user2Cookie)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for non-creator finalize, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Creator finalizes winning slot s2 -> creates meeting event & marks poll scheduled.
+	rec = doJSON(h, "POST", fmt.Sprintf("/api/calendar/polls/%d/finalize", poll.ID), map[string]any{
+		"slot_id": "s2",
+	}, user1Cookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("finalize poll failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var finResp struct {
+		Poll  store.MeetingPoll   `json:"poll"`
+		Event store.CalendarEvent `json:"event"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &finResp)
+	if finResp.Poll.Status != "scheduled" || finResp.Poll.ScheduledSlotID != "s2" || finResp.Poll.ScheduledEventID == nil || *finResp.Poll.ScheduledEventID != finResp.Event.ID {
+		t.Fatalf("unexpected finalized poll: %+v", finResp.Poll)
+	}
+	if finResp.Event.EventType != "meeting" || finResp.Event.Title != "架构评审会议" || finResp.Event.StartTime != "2026-06-17T14:00:00Z" {
+		t.Fatalf("unexpected scheduled event: %+v", finResp.Event)
+	}
+
+	// Voting on scheduled poll returns 400.
+	rec = doJSON(h, "POST", fmt.Sprintf("/api/calendar/polls/%d/vote", poll.ID), map[string]any{
+		"slot_ids": []string{"s1"},
+	}, user2Cookie)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 voting on scheduled poll, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 3. Fetch feed-url and request feed.ics without cookie.
+	rec = doJSON(h, "GET", "/api/calendar/feed-url", nil, user1Cookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get feed-url failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var feedURLResp struct {
+		Path string `json:"path"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &feedURLResp)
+	if !strings.HasPrefix(feedURLResp.Path, "/api/calendar/feed.ics?uid=") {
+		t.Fatalf("unexpected feed-url path: %q", feedURLResp.Path)
+	}
+
+	rec = doJSON(h, "GET", feedURLResp.Path, nil, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET feed.ics without cookie failed: %d %s", rec.Code, rec.Body.String())
+	}
+	ct := rec.Header().Get("Content-Type")
+	if !strings.HasPrefix(ct, "text/calendar") {
+		t.Fatalf("expected text/calendar Content-Type, got %q", ct)
+	}
+	icsBody := rec.Body.String()
+	if !strings.Contains(icsBody, "BEGIN:VCALENDAR\r\n") || !strings.Contains(icsBody, "END:VCALENDAR\r\n") {
+		t.Fatalf("invalid ICS envelope: %q", icsBody)
+	}
+	if !strings.Contains(icsBody, "架构评审会议") {
+		t.Fatalf("expected scheduled meeting title in ICS feed: %q", icsBody)
+	}
+	if !strings.Contains(icsBody, `SUMMARY:里程碑评审\, 第一阶段\; 全员`) || !strings.Contains(icsBody, `DESCRIPTION:第一行\n第二行`) {
+		t.Fatalf("expected escaped ICS fields, got: %q", icsBody)
+	}
+	if !strings.Contains(icsBody, "日历联动任务") {
+		t.Fatalf("expected task with due_date in ICS feed: %q", icsBody)
+	}
+
+	// 4. Tampered sig -> 401.
+	tampered := feedURLResp.Path[:len(feedURLResp.Path)-4] + "0000"
+	if tampered == feedURLResp.Path {
+		tampered = feedURLResp.Path[:len(feedURLResp.Path)-4] + "ffff"
+	}
+	rec = doJSON(h, "GET", tampered, nil, nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for tampered sig, got %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(h, "GET", "/api/calendar/feed.ics", nil, nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for missing sig, got %d %s", rec.Code, rec.Body.String())
 	}
 }

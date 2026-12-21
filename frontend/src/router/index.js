@@ -63,6 +63,12 @@ const routes = [
         meta: { title: '审批中心' },
       },
       {
+        path: 'calendar',
+        name: 'calendar',
+        component: () => import('../views/CalendarView.vue'),
+        meta: { title: '团队日历' },
+      },
+      {
         path: 'personal',
         name: 'personal',
         component: () => import('../views/PersonalView.vue'),
@@ -111,6 +117,12 @@ const routes = [
         name: 'admin-automations',
         component: () => import('../views/AutomationsView.vue'),
         meta: { title: '自动化规则', adminOnly: true },
+      },
+      {
+        path: 'channels',
+        name: 'admin-channels',
+        component: () => import('../views/ChannelsView.vue'),
+        meta: { title: '通知渠道', requiresAdmin: true, adminOnly: true },
       },
       {
         path: 'webhooks',

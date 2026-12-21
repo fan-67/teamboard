@@ -29,6 +29,8 @@ type Config struct {
 	BackupDir            string
 	BackupIntervalHours  int
 	BackupRetainDays     int
+	UploadDir            string
+	MaxUploadMB          int
 }
 
 func (c Config) IsProduction() bool {
@@ -95,6 +97,15 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	maxUploadMB, err := envInt("MAX_UPLOAD_MB", 20)
+	if err != nil {
+		return Config{}, err
+	}
+	if maxUploadMB < 1 {
+		maxUploadMB = 1
+	} else if maxUploadMB > 100 {
+		maxUploadMB = 100
+	}
 
 	driver := strings.ToLower(strings.TrimSpace(envOr("DB_DRIVER", "")))
 	dbURL := strings.TrimSpace(os.Getenv("DATABASE_URL"))
@@ -125,6 +136,8 @@ func Load() (Config, error) {
 		BackupDir:            envOr("BACKUP_DIR", "backups"),
 		BackupIntervalHours:  backupIntervalHours,
 		BackupRetainDays:     backupRetainDays,
+		UploadDir:            envOr("UPLOAD_DIR", "./uploads"),
+		MaxUploadMB:          maxUploadMB,
 	}
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err

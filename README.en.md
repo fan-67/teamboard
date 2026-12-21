@@ -71,7 +71,7 @@ docker run -d --name teamboard --restart unless-stopped \
 Download from [Releases](../../releases) (`linux-amd64`, `linux-arm64`, `darwin-arm64`, `windows-amd64`):
 
 ```bash
-VERSION=v0.2.3
+VERSION=v0.3.0
 chmod +x "teamboard-${VERSION}-linux-amd64"
 APP_ENV=production SECRET_KEY="$(openssl rand -hex 32)" "./teamboard-${VERSION}-linux-amd64" serve
 ```
@@ -96,11 +96,13 @@ Full Linux production deployment (`systemd`, Caddy, Nginx SSE, disaster recovery
 
 ---
 
-## Roadmap (`v0.3.0`)
+## Roadmap (`v0.4.0`)
 
-- [ ] Unified notification channel abstraction (**SMTP Email** + **OneBot v11 QQ Bot** first, plus Feishu / DingTalk / WeCom adapters)
-- [ ] Lightweight task/flow file attachments & safe Markdown preview rendering
-- [ ] Team Calendar view (task due dates + meeting time poll)
+- [x] ~~Unified notification channel abstraction (SMTP Email + OneBot v11 QQ + QQ Official + Feishu / DingTalk / WeCom)~~ (shipped in `v0.3.0`)
+- [x] ~~Lightweight task/flow attachments, online Markdown editing & lazy-loaded DOCX/XLSX/PDF preview~~ (shipped in `v0.3.0`)
+- [x] ~~Team Calendar, When2meet meeting time polls & `.ics` feed subscription~~ (shipped in `v0.3.0`)
+- [ ] Enhanced global full-text search & mobile PWA offline shell
+- [ ] Recurring tasks & drag-and-drop approval form builder
 
 ---
 

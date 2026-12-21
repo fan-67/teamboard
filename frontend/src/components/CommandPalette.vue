@@ -53,8 +53,8 @@
 import { ref, computed, watch, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import {
-  Search, LayoutDashboard, KanbanSquare, GitPullRequestArrow,
-  Users, ShieldCheck, Webhook, Zap, UserCircle, Sun, Moon, Plus,
+  Search, LayoutDashboard, KanbanSquare, GitPullRequestArrow, CalendarDays,
+  Users, ShieldCheck, BellRing, Webhook, Zap, UserCircle, Sun, Moon, Plus,
   Gauge, Layers, FileCheck2,
 } from 'lucide-vue-next'
 import { useAuth } from '../stores/auth'
@@ -77,6 +77,7 @@ const commands = computed(() => {
     { id: 'go-tasks', label: '前往 任务看板', hint: '页面', icon: KanbanSquare, action: () => router.push('/tasks') },
     { id: 'new-task', label: '快速新建任务', hint: '操作', icon: Plus, action: () => router.push('/tasks?create=1') },
     { id: 'go-flows', label: '前往 审批中心', hint: '页面', icon: GitPullRequestArrow, action: () => router.push('/flows') },
+    { id: 'go-calendar', label: '前往 团队日历', hint: '页面', icon: CalendarDays, action: () => router.push('/calendar') },
     { id: 'go-personal', label: '前往 个人中心', hint: '页面', icon: UserCircle, action: () => router.push('/personal') },
     {
       id: 'toggle-theme',
@@ -93,6 +94,7 @@ const commands = computed(() => {
       { id: 'go-admin-projects', label: '前往 空间管理', hint: '管理后台', icon: Layers, action: () => router.push('/admin/projects') },
       { id: 'go-admin-templates', label: '前往 审批模板', hint: '管理后台', icon: FileCheck2, action: () => router.push('/admin/templates') },
       { id: 'go-admin-automations', label: '前往 自动化规则', hint: '管理后台', icon: Zap, action: () => router.push('/admin/automations') },
+      { id: 'go-admin-channels', label: '前往 通知渠道', hint: '管理后台', icon: BellRing, action: () => router.push('/admin/channels') },
       { id: 'go-admin-webhooks', label: '前往 Webhook 集成', hint: '管理后台', icon: Webhook, action: () => router.push('/admin/webhooks') },
       { id: 'go-admin-audit', label: '前往 审计日志', hint: '管理后台', icon: ShieldCheck, action: () => router.push('/admin/audit') },
     )

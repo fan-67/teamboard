@@ -127,7 +127,7 @@ docker run -d --name teamboard --restart unless-stopped \
 从 [Releases](../../releases) 下载对应平台产物（`linux-amd64` / `linux-arm64` / `darwin-arm64` / `windows-amd64`）并校验 `SHA256SUMS.txt`：
 
 ```bash
-VERSION=v0.2.3
+VERSION=v0.3.0
 chmod +x "teamboard-${VERSION}-linux-amd64"
 # 生产环境请配置强随机 SECRET_KEY（>=32 字符）
 APP_ENV=production SECRET_KEY="$(openssl rand -hex 32)" "./teamboard-${VERSION}-linux-amd64" serve
@@ -189,11 +189,13 @@ teamboard/
 
 ---
 
-## Roadmap（v0.3.0 规划）
+## Roadmap（v0.4.0 规划）
 
-- [ ] 统一通知渠道抽象层（优先 **SMTP 邮件** + **OneBot v11 QQ 机器人**，兼容飞书 / 钉钉 / 企业微信）
-- [ ] 任务/审批轻量附件上传与安全 Markdown 预览渲染
-- [ ] 团队日历视图（任务截止期 + 会议时间协调投票）
+- [x] ~~统一通知渠道抽象层（SMTP 邮件 + OneBot v11 QQ + QQ 官方 + 飞书/钉钉/企微）~~（已在 `v0.3.0` 完成）
+- [x] ~~任务/审批轻量附件上传、在线 Markdown 编辑与 DOCX/XLSX/PDF 懒加载预览~~（已在 `v0.3.0` 完成）
+- [x] ~~三层团队日历、When2meet 开会时间投票与 `.ics` 日历订阅~~（已在 `v0.3.0` 完成）
+- [ ] 全局全文搜索增强与移动端 PWA 离线缓存
+- [ ] 周期性重复任务与审批自定义表单拖拽设计器
 
 ---
 

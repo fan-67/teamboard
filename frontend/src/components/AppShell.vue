@@ -361,7 +361,7 @@
       class="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t backdrop-blur-lg safe-bottom"
       style="background: color-mix(in srgb, var(--tb-surface) 92%, transparent); border-color: var(--tb-border);"
     >
-      <div class="grid grid-cols-4 h-16">
+      <div class="grid grid-cols-5 h-16">
         <router-link
           v-for="item in mobileTabs"
           :key="item.to"
@@ -439,7 +439,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  LayoutDashboard, KanbanSquare, GitPullRequestArrow, Shield, ArrowUpRight,
+  LayoutDashboard, KanbanSquare, GitPullRequestArrow, CalendarDays, Shield, ArrowUpRight,
   UserCircle, Search, LogOut, Menu, Sun, Moon, Lock, Bell,
   CheckCheck, ChevronsUpDown, Check, WifiOff, RefreshCw,
 } from 'lucide-vue-next'
@@ -489,6 +489,7 @@ const workspaceNav = computed(() => [
   { to: '/dashboard', label: '总览看板', shortLabel: '总览', icon: LayoutDashboard },
   { to: '/tasks', label: '任务看板', shortLabel: '看板', icon: KanbanSquare },
   { to: '/flows', label: '审批中心', shortLabel: '审批', icon: GitPullRequestArrow, badge: todoCount.value },
+  { to: '/calendar', label: '团队日历', shortLabel: '日历', icon: CalendarDays },
 ])
 const mobileTabs = computed(() => workspaceNav.value)
 

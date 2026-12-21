@@ -226,6 +226,20 @@ type Webhook struct {
 	CreatedAt       string   `json:"created_at"`
 }
 
+type NotificationChannel struct {
+	ID              int64             `json:"id"`
+	Name            string            `json:"name"`
+	Provider        string            `json:"provider"`
+	Config          map[string]string `json:"config"`
+	Events          []string          `json:"events"`
+	IsActive        bool              `json:"is_active"`
+	LastStatus      string            `json:"last_status"`
+	LastError       string            `json:"last_error"`
+	LastTriggeredAt string            `json:"last_triggered_at"`
+	CreatedBy       *int64            `json:"created_by"`
+	CreatedAt       string            `json:"created_at"`
+}
+
 type FlowTemplate struct {
 	ID                 int64   `json:"id"`
 	Name               string  `json:"name"`
@@ -335,6 +349,65 @@ type AutomationRun struct {
 	CreatedAt string `json:"created_at"`
 }
 
+type Attachment struct {
+	ID           int64  `json:"id"`
+	TargetType   string `json:"target_type"`
+	TargetID     int64  `json:"target_id"`
+	Filename     string `json:"filename"`
+	StoredName   string `json:"-"`
+	MimeType     string `json:"mime_type"`
+	SizeBytes    int64  `json:"size_bytes"`
+	UploaderID   *int64 `json:"uploader_id"`
+	UploaderName string `json:"uploader_name"`
+	CreatedAt    string `json:"created_at"`
+}
+
+type CalendarEvent struct {
+	ID          int64  `json:"id"`
+	ProjectID   int64  `json:"project_id"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	EventType   string `json:"event_type"`
+	StartTime   string `json:"start_time"`
+	EndTime     string `json:"end_time"`
+	AllDay      bool   `json:"all_day"`
+	Location    string `json:"location"`
+	CreatorID   *int64 `json:"creator_id"`
+	CreatorName string `json:"creator_name"`
+	CreatedAt   string `json:"created_at"`
+}
+
+type MeetingPollSlot struct {
+	ID    string `json:"id"`
+	Start string `json:"start"`
+	End   string `json:"end"`
+	Label string `json:"label"`
+}
+
+type MeetingPollVote struct {
+	PollID    int64    `json:"poll_id"`
+	UserID    int64    `json:"user_id"`
+	UserName  string   `json:"user_name"`
+	SlotIDs   []string `json:"slot_ids"`
+	UpdatedAt string   `json:"updated_at"`
+}
+
+type MeetingPoll struct {
+	ID               int64             `json:"id"`
+	ProjectID        int64             `json:"project_id"`
+	Title            string            `json:"title"`
+	Description      string            `json:"description"`
+	Location         string            `json:"location"`
+	Slots            []MeetingPollSlot `json:"slots"`
+	Votes            []MeetingPollVote `json:"votes"`
+	Status           string            `json:"status"`
+	ScheduledSlotID  string            `json:"scheduled_slot_id"`
+	ScheduledEventID *int64            `json:"scheduled_event_id"`
+	CreatorID        *int64            `json:"creator_id"`
+	CreatorName      string            `json:"creator_name"`
+	CreatedAt        string            `json:"created_at"`
+}
+
 type AuditLog struct {
 	ID         int64  `json:"id"`
 	ActorID    *int64 `json:"actor_id"`
@@ -413,6 +486,7 @@ type FlowStore interface {
 	ListActiveAdminIDs(ctx context.Context) ([]int64, error)
 	CreateFlowInstance(ctx context.Context, inst *FlowInstance, approverIDs []int64, ccUserIDs []int64, createLinkedTask bool) (*FlowDetail, error)
 	ListFlowInstances(ctx context.Context, userID int64, scope string) ([]FlowInstance, error)
+	ListApprovedFlows(ctx context.Context) ([]FlowInstance, error)
 	GetFlowDetail(ctx context.Context, id int64) (*FlowDetail, error)
 	TransitionFlow(ctx context.Context, id, operatorID int64, action, comment string) (*FlowDetail, error)
 	UpdateFlowProgress(ctx context.Context, id, operatorID int64, progress int, comment string) (*FlowDetail, error)
@@ -429,6 +503,12 @@ type NotifyStore interface {
 	UpdateWebhook(ctx context.Context, w *Webhook) (*Webhook, error)
 	DeleteWebhook(ctx context.Context, id int64) error
 	UpdateWebhookDelivery(ctx context.Context, id int64, status, errMsg, triggeredAt string) error
+	ListNotificationChannels(ctx context.Context) ([]NotificationChannel, error)
+	GetNotificationChannel(ctx context.Context, id int64) (*NotificationChannel, error)
+	CreateNotificationChannel(ctx context.Context, ch *NotificationChannel) (*NotificationChannel, error)
+	UpdateNotificationChannel(ctx context.Context, ch *NotificationChannel) (*NotificationChannel, error)
+	DeleteNotificationChannel(ctx context.Context, id int64) error
+	UpdateNotificationChannelDelivery(ctx context.Context, id int64, status, errMsg, triggeredAt string) error
 }
 
 type AuditStore interface {
@@ -448,6 +528,28 @@ type AutomationStore interface {
 	ListAutomationRuns(ctx context.Context, ruleID int64, limit int) ([]AutomationRun, error)
 }
 
+type AttachmentStore interface {
+	ListAttachments(ctx context.Context, targetType string, targetID int64) ([]Attachment, error)
+	GetAttachment(ctx context.Context, id int64) (*Attachment, error)
+	CreateAttachment(ctx context.Context, a *Attachment) (*Attachment, error)
+	UpdateAttachmentSize(ctx context.Context, id int64, sizeBytes int64) error
+	DeleteAttachment(ctx context.Context, id int64) error
+}
+
+type CalendarStore interface {
+	ListCalendarEvents(ctx context.Context, projectID int64) ([]CalendarEvent, error)
+	GetCalendarEvent(ctx context.Context, id int64) (*CalendarEvent, error)
+	CreateCalendarEvent(ctx context.Context, ev *CalendarEvent) (*CalendarEvent, error)
+	UpdateCalendarEvent(ctx context.Context, ev *CalendarEvent) (*CalendarEvent, error)
+	DeleteCalendarEvent(ctx context.Context, id int64) error
+	ListMeetingPolls(ctx context.Context, projectID int64) ([]MeetingPoll, error)
+	GetMeetingPoll(ctx context.Context, id int64) (*MeetingPoll, error)
+	CreateMeetingPoll(ctx context.Context, p *MeetingPoll) (*MeetingPoll, error)
+	UpsertMeetingPollVote(ctx context.Context, v *MeetingPollVote) error
+	FinalizeMeetingPoll(ctx context.Context, pollID int64, slotID string, eventID int64) (*MeetingPoll, error)
+	DeleteMeetingPoll(ctx context.Context, id int64) error
+}
+
 // Store is the database-agnostic persistence seam for TeamBoard.
 // Handlers and services depend ONLY on this interface.
 type Store interface {
@@ -465,4 +567,6 @@ type Store interface {
 	NotifyStore
 	AuditStore
 	AutomationStore
+	AttachmentStore
+	CalendarStore
 }

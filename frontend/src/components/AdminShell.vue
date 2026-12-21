@@ -285,7 +285,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  Gauge, Users, Layers, FileCheck2, Zap, Webhook, ShieldCheck,
+  Gauge, Users, Layers, FileCheck2, Zap, BellRing, Webhook, ShieldCheck,
   ArrowLeft, Search, LogOut, Menu, Sun, Moon, UserCircle, Shield,
   Lock, WifiOff, RefreshCw,
 } from 'lucide-vue-next'
@@ -323,6 +323,7 @@ const adminNav = [
   { to: '/admin/projects', shortLabel: '空间', label: '空间管理', icon: Layers },
   { to: '/admin/templates', shortLabel: '模板', label: '审批模板', icon: FileCheck2 },
   { to: '/admin/automations', shortLabel: '自动化', label: '自动化规则', icon: Zap },
+  { to: '/admin/channels', shortLabel: '通知', label: '通知渠道', icon: BellRing },
   { to: '/admin/webhooks', shortLabel: 'Webhook', label: 'Webhook 集成', icon: Webhook },
   { to: '/admin/audit', shortLabel: '审计', label: '审计日志', icon: ShieldCheck },
 ]

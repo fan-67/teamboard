@@ -2,6 +2,22 @@
 
 All notable changes to **TeamBoard** are documented in this file.
 
+## [v0.3.0] - 2026-12-21
+
+### Added
+- **Unified Notification Channel Abstraction (`/admin/channels`)**: Pluggable `ChannelProvider` architecture with 6 zero-dependency Go stdlib providers: **SMTP Email** (STARTTLS/SSL + CRLF injection guard), **QQ Bot (OneBot v11)**, **QQ Official OpenAPI**, **Feishu**, **DingTalk**, and **WeCom** (SSRF-protected, secret masking/preservation, per-channel event filters, and 1-click test delivery).
+- **Lightweight Attachments & Document Preview**:
+  - Authenticated local disk storage (`UPLOAD_DIR`, `MAX_UPLOAD_MB`) with strict extension allowlist, `crypto/rand` filenames, and path-traversal protection for tasks and approval flows.
+  - Safe Markdown rendering (`marked` + `DOMPurify`) in task descriptions/comments and **online editing + live preview** for `.md` / `.txt` attachments.
+  - Lazy-loaded sidebar preview for **DOCX (`docx-preview`)**, **XLSX/CSV (`xlsx` multi-sheet)**, **PDF**, and **Images** with zero main-bundle bloat (~60 kB gzip entry).
+- **Team Calendar, Meeting Time Poll & `.ics` Subscription (`/calendar`)**:
+  - 3-layer monthly calendar unifying task due dates, team events/meetings/milestones, and approved leave requests.
+  - Lightweight When2meet-style **Meeting Time Polls** with vote-ratio heatmap bars, best-slot highlighting, and 1-click "Finalize into Meeting" (with notification dispatch).
+  - Standard RFC 5545 **`.ics` calendar subscription feed** (`/api/calendar/feed.ics`) protected by per-user HMAC-SHA256 tokens for native iOS, Android, macOS, and Outlook calendar sync.
+
+### Improved
+- **Multi-Arch Docker Build Speed**: Upgraded `deploy/Dockerfile` to `FROM --platform=$BUILDPLATFORM` with native Go cross-compilation (`GOOS=$TARGETOS GOARCH=$TARGETARCH`), eliminating QEMU emulation overhead for `linux/arm64` releases.
+
 ## [v0.2.3] - 2026-12-21
 
 ### Added

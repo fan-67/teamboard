@@ -317,9 +317,51 @@
           <input v-model.number="form.progress" type="range" min="0" max="100" step="5" class="w-full accent-indigo-500" :disabled="!isFormEditable" />
         </div>
 
-        <div class="space-y-1">
-          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">任务说明</label>
-          <textarea v-model="form.description" rows="3" class="tb-input resize-none" :disabled="!isFormEditable" placeholder="补充验收标准或背景信息…" maxlength="300" />
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">任务说明（支持 Markdown）</label>
+            <div
+              v-if="isFormEditable"
+              class="inline-flex p-0.5 rounded-lg border text-[11px]"
+              style="background: var(--tb-surface); border-color: var(--tb-border);"
+            >
+              <button
+                type="button"
+                class="px-2 py-0.5 rounded-md cursor-pointer transition-colors"
+                :style="!descPreview
+                  ? 'background: var(--tb-accent-soft); color: var(--tb-accent-text); font-weight: 500;'
+                  : 'color: var(--tb-text-muted);'"
+                @click="descPreview = false"
+              >
+                编辑
+              </button>
+              <button
+                type="button"
+                class="px-2 py-0.5 rounded-md cursor-pointer transition-colors"
+                :style="descPreview
+                  ? 'background: var(--tb-accent-soft); color: var(--tb-accent-text); font-weight: 500;'
+                  : 'color: var(--tb-text-muted);'"
+                @click="descPreview = true"
+              >
+                预览
+              </button>
+            </div>
+          </div>
+          <div
+            v-if="!isFormEditable || descPreview"
+            class="rounded-xl border px-3 py-2.5 min-h-[76px]"
+            style="background: var(--tb-subtle); border-color: var(--tb-border);"
+          >
+            <MarkdownBlock :content="form.description" empty-text="暂无任务说明" />
+          </div>
+          <textarea
+            v-else
+            v-model="form.description"
+            rows="4"
+            class="tb-input resize-y text-xs leading-relaxed"
+            placeholder="补充验收标准或背景信息（支持 Markdown 标题、列表、代码块、表格）…"
+            maxlength="5000"
+          />
         </div>
 
         <p v-if="formErr" class="text-xs px-2.5 py-1.5 rounded-md" style="background: var(--tb-danger-soft); color: var(--tb-danger);">{{ formErr }}</p>
@@ -386,6 +428,9 @@
           </form>
         </div>
 
+        <!-- Attachments (existing task only) -->
+        <AttachmentSection v-if="editingId" target-type="task" :target-id="editingId" />
+
         <!-- Comments Section (existing task only) -->
         <div v-if="editingId" class="pt-4 border-t space-y-3" style="border-color: var(--tb-border);">
           <div class="flex items-center justify-between text-xs">
@@ -425,7 +470,7 @@
                   <Trash2 class="w-3 h-3" />
                 </button>
               </div>
-              <div class="whitespace-pre-wrap break-words leading-relaxed" style="color: var(--tb-text);">{{ c.content }}</div>
+              <MarkdownBlock :content="c.content" />
             </div>
           </div>
 
@@ -472,6 +517,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { Plus, Search, Trash2, CheckSquare, Square, MessageSquare, X, Download } from 'lucide-vue-next'
 import SlideDrawer from '../components/SlideDrawer.vue'
 import ExportReportModal from '../components/ExportReportModal.vue'
+import MarkdownBlock from '../components/MarkdownBlock.vue'
+import AttachmentSection from '../components/AttachmentSection.vue'
 import { apiFetch } from '../api/http'
 import { useAuth } from '../stores/auth'
 import { useProjects } from '../stores/projects'
@@ -523,6 +570,7 @@ const form = reactive({
 })
 
 // Tags, Subtasks, Comments
+const descPreview = ref(false)
 const tagDraft = ref('')
 const detailLoading = ref(false)
 const subtasks = ref([])
@@ -634,6 +682,7 @@ async function loadTaskExtras(id) {
 function openCreate(status = 'todo') {
   editingId.value = null
   activeTask.value = null
+  descPreview.value = false
   formErr.value = ''
   tagDraft.value = ''
   subtasks.value = []
@@ -657,6 +706,7 @@ function openCreate(status = 'todo') {
 function openDetail(task) {
   editingId.value = task.id
   activeTask.value = task
+  descPreview.value = Boolean((task.description || '').trim())
   formErr.value = ''
   tagDraft.value = ''
   subtaskDraft.value = ''

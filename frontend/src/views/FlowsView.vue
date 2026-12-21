@@ -486,6 +486,9 @@
           <textarea v-model="actionComment" rows="2" class="tb-input resize-none" placeholder="可选填写审批意见或备注…" />
         </div>
 
+        <!-- Attachments -->
+        <AttachmentSection target-type="flow" :target-id="detail.id" />
+
         <!-- Timeline Logs -->
         <div class="space-y-2">
           <div class="font-medium" style="color: var(--tb-text-secondary);">流转记录</div>
@@ -518,6 +521,7 @@ import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Plus, ArrowUp, ArrowDown, Trash2, X, Lock } from 'lucide-vue-next'
 import SlideDrawer from '../components/SlideDrawer.vue'
+import AttachmentSection from '../components/AttachmentSection.vue'
 import { apiFetch } from '../api/http'
 import { useAuth } from '../stores/auth'
 import { useRealtime } from '../stores/realtime'

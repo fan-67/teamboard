@@ -92,8 +92,10 @@ func main() {
 	sseBroker := events.NewSSEBroker()
 	dispatcher := notify.NewDispatcher(logger)
 	webhookNotifier := notify.NewWebhookNotifier(st, cfg.AllowPrivateWebhooks, nil)
+	channelNotifier := notify.NewChannelNotifier(st, cfg.AllowPrivateWebhooks, nil)
 	dispatcher.Register(notify.NewInAppNotifier(st))
 	dispatcher.Register(webhookNotifier)
+	dispatcher.Register(channelNotifier)
 	autoEngine := automation.NewEngine(st, bus, webhookNotifier, logger)
 	bus.Subscribe("sse", sseBroker.HandleEvent)
 	bus.Subscribe("notify", dispatcher.HandleEvent)
@@ -124,6 +126,7 @@ func main() {
 		SSE:        sseBroker,
 		Notify:     dispatcher,
 		Webhook:    webhookNotifier,
+		Channels:   channelNotifier,
 		Automation: autoEngine,
 		Backup:     backupMgr,
 	}
