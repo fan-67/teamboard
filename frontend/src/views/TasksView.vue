@@ -5,13 +5,13 @@
       <div class="flex flex-wrap items-center gap-2.5 flex-1">
         <div class="relative flex-1 sm:flex-none">
           <Search class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2" style="color: var(--tb-text-muted);" />
-          <input v-model="keyword" type="text" placeholder="搜索任务、标签或负责人…" class="tb-input !pl-9 !py-2 sm:!w-64" />
+          <input v-model="keyword" type="text" :placeholder="t('tasks.searchPlaceholder')" class="tb-input !pl-9 !py-2 sm:!w-64" />
         </div>
         <select v-model="priorityFilter" class="tb-input !py-2 !w-auto text-[13px]">
-          <option value="all">全部优先级</option>
-          <option value="high">高优先级</option>
-          <option value="medium">中优先级</option>
-          <option value="low">低优先级</option>
+          <option value="all">{{ t('tasks.priorityAll') }}</option>
+          <option value="high">{{ t('tasks.priorityHighFilter') }}</option>
+          <option value="medium">{{ t('tasks.priorityMediumFilter') }}</option>
+          <option value="low">{{ t('tasks.priorityLowFilter') }}</option>
         </select>
       </div>
       <div class="flex flex-wrap items-center justify-between sm:justify-end gap-2.5">
@@ -21,25 +21,25 @@
             class="px-3 py-1 rounded-lg cursor-pointer transition-colors"
             :style="viewMode === 'kanban' ? 'background: var(--tb-accent-soft); color: var(--tb-accent-text); font-weight: 500;' : 'color: var(--tb-text-muted);'"
             @click="viewMode = 'kanban'"
-          >看板</button>
+          >{{ t('tasks.viewKanban') }}</button>
           <button
             type="button"
             class="px-3 py-1 rounded-lg cursor-pointer transition-colors"
             :style="viewMode === 'list' ? 'background: var(--tb-accent-soft); color: var(--tb-accent-text); font-weight: 500;' : 'color: var(--tb-text-muted);'"
             @click="viewMode = 'list'"
-          >列表</button>
+          >{{ t('tasks.viewList') }}</button>
         </div>
         <button type="button" class="tb-btn-ghost" @click="exportOpen = true">
-          <Download class="w-4 h-4" />导出周报
+          <Download class="w-4 h-4" />{{ t('tasks.exportReport') }}
         </button>
         <button type="button" class="tb-btn-primary" @click="openCreate('todo')">
-          <Plus class="w-4 h-4" />新建任务
+          <Plus class="w-4 h-4" />{{ t('tasks.newTask') }}
         </button>
       </div>
     </div>
 
     <!-- Loading -->
-    <div v-if="loading" class="py-14 text-center text-[13px]" style="color: var(--tb-text-muted);">加载任务中…</div>
+    <div v-if="loading" class="py-14 text-center text-[13px]" style="color: var(--tb-text-muted);">{{ t('tasks.loading') }}</div>
 
     <!-- Drag-and-Drop Kanban View (horizontal snap-swipe on mobile!) -->
     <div v-else-if="viewMode === 'kanban'" class="flex md:grid md:grid-cols-3 gap-4 overflow-x-auto md:overflow-visible snap-x snap-mandatory -mx-4 px-4 md:mx-0 md:px-0 pb-2 items-start">
@@ -64,7 +64,7 @@
             type="button"
             class="p-1 rounded hover:bg-[var(--tb-hover)] cursor-pointer"
             style="color: var(--tb-text-muted);"
-            :title="`新建到${col.label}`"
+            :title="t('tasks.createInColumn', { column: col.label })"
             @click="openCreate(col.key)"
           >
             <Plus class="w-3.5 h-3.5" />
@@ -76,7 +76,7 @@
           <input
             v-model="quickDrafts[col.key]"
             type="text"
-            placeholder="+ 回车快速添加…"
+            :placeholder="t('tasks.quickAddPlaceholder')"
             class="tb-input !py-1.5 !text-xs"
           />
         </form>
@@ -103,7 +103,7 @@
                 >{{ projectKey(task.project_id) }}</span>
               </div>
               <div class="flex items-center gap-1 shrink-0">
-                <span v-if="task.is_overdue" class="px-1.5 py-0.5 rounded font-medium" style="background: var(--tb-danger-soft); color: var(--tb-danger);">逾期</span>
+                <span v-if="task.is_overdue" class="px-1.5 py-0.5 rounded font-medium" style="background: var(--tb-danger-soft); color: var(--tb-danger);">{{ t('tasks.overdue') }}</span>
                 <span class="px-1.5 py-0.5 rounded font-medium" :style="prioStyle(task.priority)">{{ prioLabel(task.priority) }}</span>
               </div>
             </div>
@@ -127,7 +127,7 @@
 
             <div class="flex items-center justify-between gap-2 text-[11px]" style="color: var(--tb-text-muted);">
               <div class="flex items-center gap-2 min-w-0">
-                <span v-if="task.source === 'flow'" class="px-1.5 py-0.5 rounded font-medium" style="background: var(--tb-accent-soft); color: var(--tb-accent-text);">审批联动</span>
+                <span v-if="task.source === 'flow'" class="px-1.5 py-0.5 rounded font-medium" style="background: var(--tb-accent-soft); color: var(--tb-accent-text);">{{ t('tasks.flowLinkedBadge') }}</span>
                 <span v-else class="font-mono tabular-nums">{{ task.progress }}%</span>
                 <span
                   v-if="task.subtask_total > 0"
@@ -142,11 +142,11 @@
                   <MessageSquare class="w-3 h-3" />{{ task.comment_count }}
                 </span>
               </div>
-              <span class="shrink-0 truncate max-w-[125px]">{{ task.assignee || '未指派' }}<template v-if="task.due_date"> · {{ task.due_date.slice(5) }}</template></span>
+              <span class="shrink-0 truncate max-w-[125px]">{{ task.assignee || t('tasks.unassigned') }}<template v-if="task.due_date"> · {{ task.due_date.slice(5) }}</template></span>
             </div>
           </article>
           <div v-if="tasksByCol(col.key).length === 0" class="py-6 text-center text-xs" style="color: var(--tb-text-muted);">
-            拖拽卡片至此
+            {{ t('tasks.dragHint') }}
           </div>
         </div>
       </section>
@@ -158,18 +158,18 @@
         <table class="w-full text-xs text-left">
           <thead class="border-b" style="background: var(--tb-subtle); border-color: var(--tb-border); color: var(--tb-text-muted);">
             <tr>
-              <th class="px-4 py-2.5 font-medium">编号</th>
-              <th class="px-4 py-2.5 font-medium">标题与标签</th>
-              <th class="px-4 py-2.5 font-medium">状态</th>
-              <th class="px-4 py-2.5 font-medium">优先级</th>
-              <th class="px-4 py-2.5 font-medium">负责人</th>
-              <th class="px-4 py-2.5 font-medium">截止日期</th>
-              <th class="px-4 py-2.5 font-medium">协作 / 进度</th>
+              <th class="px-4 py-2.5 font-medium">{{ t('tasks.tableId') }}</th>
+              <th class="px-4 py-2.5 font-medium">{{ t('tasks.tableTitleTags') }}</th>
+              <th class="px-4 py-2.5 font-medium">{{ t('tasks.tableStatus') }}</th>
+              <th class="px-4 py-2.5 font-medium">{{ t('tasks.tablePriority') }}</th>
+              <th class="px-4 py-2.5 font-medium">{{ t('tasks.tableAssignee') }}</th>
+              <th class="px-4 py-2.5 font-medium">{{ t('tasks.tableDueDate') }}</th>
+              <th class="px-4 py-2.5 font-medium">{{ t('tasks.tableProgress') }}</th>
             </tr>
           </thead>
           <tbody class="divide-y" style="border-color: var(--tb-border);">
             <tr v-if="filtered.length === 0">
-              <td colspan="7" class="px-4 py-10 text-center" style="color: var(--tb-text-muted);">暂无匹配任务</td>
+              <td colspan="7" class="px-4 py-10 text-center" style="color: var(--tb-text-muted);">{{ t('tasks.emptyList') }}</td>
             </tr>
             <tr
               v-for="task in filtered"
@@ -181,8 +181,8 @@
               <td class="px-4 py-2.5">
                 <div class="flex flex-wrap items-center gap-1.5">
                   <span class="font-medium">{{ task.title }}</span>
-                  <span v-if="task.source === 'flow'" class="text-[10px] px-1.5 py-0.5 rounded" style="background: var(--tb-accent-soft); color: var(--tb-accent-text);">审批</span>
-                  <span v-if="task.is_overdue" class="text-[10px] px-1.5 py-0.5 rounded" style="background: var(--tb-danger-soft); color: var(--tb-danger);">逾期</span>
+                  <span v-if="task.source === 'flow'" class="text-[10px] px-1.5 py-0.5 rounded" style="background: var(--tb-accent-soft); color: var(--tb-accent-text);">{{ t('tasks.flowBadgeShort') }}</span>
+                  <span v-if="task.is_overdue" class="text-[10px] px-1.5 py-0.5 rounded" style="background: var(--tb-danger-soft); color: var(--tb-danger);">{{ t('tasks.overdue') }}</span>
                   <span
                     v-for="tag in (task.tags || []).slice(0, 3)"
                     :key="tag"
@@ -194,7 +194,7 @@
               </td>
               <td class="px-4 py-2.5 whitespace-nowrap">{{ statusLabel(task.status) }}</td>
               <td class="px-4 py-2.5 whitespace-nowrap"><span class="px-1.5 py-0.5 rounded font-medium" :style="prioStyle(task.priority)">{{ prioLabel(task.priority) }}</span></td>
-              <td class="px-4 py-2.5 whitespace-nowrap">{{ task.assignee || '未指派' }}</td>
+              <td class="px-4 py-2.5 whitespace-nowrap">{{ task.assignee || t('tasks.unassigned') }}</td>
               <td class="px-4 py-2.5 font-mono tabular-nums whitespace-nowrap" style="color: var(--tb-text-muted);">{{ task.due_date || '-' }}</td>
               <td class="px-4 py-2.5 whitespace-nowrap">
                 <div class="flex items-center gap-2 font-mono tabular-nums" style="color: var(--tb-text-muted);">
@@ -216,8 +216,8 @@
     <!-- Slide-over Detail / Create / Edit Drawer -->
     <SlideDrawer
       :open="drawerOpen"
-      :subtitle="editingId ? `TB-${editingId}` : '新建任务'"
-      :title="editingId ? (form.source === 'flow' ? '流程联动任务' : '任务详情与协作') : '创建新任务'"
+      :subtitle="editingId ? `TB-${editingId}` : t('tasks.drawerNewSubtitle')"
+      :title="editingId ? (form.source === 'flow' ? t('tasks.drawerFlowTitle') : t('tasks.drawerDetailTitle')) : t('tasks.drawerCreateTitle')"
       @close="drawerOpen = false"
     >
       <div class="space-y-4">
@@ -226,58 +226,58 @@
           class="p-3 rounded-lg text-xs flex items-center justify-between gap-2"
           style="background: var(--tb-accent-soft); color: var(--tb-accent-text);"
         >
-          <span>该任务由审批流程生成，请在审批中心更新状态。</span>
-          <router-link :to="`/flows?instance=${form.flow_instance_id}`" class="font-semibold underline shrink-0">去处理</router-link>
+          <span>{{ t('tasks.flowLinkedNotice') }}</span>
+          <router-link :to="`/flows?instance=${form.flow_instance_id}`" class="font-semibold underline shrink-0">{{ t('tasks.goHandle') }}</router-link>
         </div>
 
         <div class="space-y-1">
-          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">任务标题</label>
-          <input v-model="form.title" type="text" class="tb-input" :disabled="!isFormEditable" placeholder="输入清晰的任务目标" maxlength="80" />
+          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('tasks.fieldTitle') }}</label>
+          <input v-model="form.title" type="text" class="tb-input" :disabled="!isFormEditable" :placeholder="t('tasks.fieldTitlePlaceholder')" maxlength="80" />
         </div>
 
         <div class="grid grid-cols-2 gap-3">
           <div class="space-y-1">
-            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">状态</label>
+            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('tasks.fieldStatus') }}</label>
             <select v-model="form.status" class="tb-input" :disabled="!isFormEditable">
-              <option value="todo">待处理</option>
-              <option value="doing">进行中</option>
-              <option value="done">已完成</option>
+              <option value="todo">{{ t('tasks.colTodo') }}</option>
+              <option value="doing">{{ t('tasks.colDoing') }}</option>
+              <option value="done">{{ t('tasks.colDone') }}</option>
             </select>
           </div>
           <div class="space-y-1">
-            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">优先级</label>
+            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('tasks.fieldPriority') }}</label>
             <select v-model="form.priority" class="tb-input" :disabled="!isFormEditable">
-              <option value="high">高</option>
-              <option value="medium">中</option>
-              <option value="low">低</option>
+              <option value="high">{{ t('tasks.priorityHigh') }}</option>
+              <option value="medium">{{ t('tasks.priorityMedium') }}</option>
+              <option value="low">{{ t('tasks.priorityLow') }}</option>
             </select>
           </div>
         </div>
 
         <div class="grid grid-cols-2 gap-3">
           <div class="space-y-1">
-            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">负责人</label>
+            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('tasks.fieldAssignee') }}</label>
             <select v-model="form.assignee_id" class="tb-input" :disabled="!isFormEditable">
-              <option :value="null">未指派</option>
+              <option :value="null">{{ t('tasks.unassigned') }}</option>
               <option v-for="m in members" :key="m.id" :value="m.id">{{ m.name }}（{{ m.role }}）</option>
             </select>
           </div>
           <div class="space-y-1">
-            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">截止日期</label>
+            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('tasks.fieldDueDate') }}</label>
             <input v-model="form.due_date" type="date" class="tb-input" :disabled="!isFormEditable" />
           </div>
         </div>
 
         <!-- Project Space & Tags -->
         <div v-if="projects.length > 0" class="space-y-1">
-          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">所属项目空间</label>
+          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('tasks.fieldProject') }}</label>
           <select v-model.number="form.project_id" class="tb-input" :disabled="!isFormEditable">
             <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }} ({{ p.key_code }})</option>
           </select>
         </div>
 
         <div class="space-y-1.5">
-          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">标签（回车添加）</label>
+          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('tasks.fieldTags') }}</label>
           <div class="flex flex-wrap items-center gap-1.5">
             <span
               v-for="tag in form.tags"
@@ -301,17 +301,17 @@
               v-model="tagDraft"
               type="text"
               class="tb-input !py-1.5 text-xs"
-              placeholder="输入标签后按 Enter 添加…"
+              :placeholder="t('tasks.tagPlaceholder')"
               maxlength="24"
               @keydown.enter.prevent="addTag"
             />
-            <button type="button" class="tb-btn-ghost !py-1.5 !px-3 text-xs shrink-0" @click="addTag">添加</button>
+            <button type="button" class="tb-btn-ghost !py-1.5 !px-3 text-xs shrink-0" @click="addTag">{{ t('tasks.addTagBtn') }}</button>
           </div>
         </div>
 
         <div class="space-y-1.5">
           <div class="flex items-center justify-between text-xs">
-            <label class="font-medium" style="color: var(--tb-text-secondary);">完成进度</label>
+            <label class="font-medium" style="color: var(--tb-text-secondary);">{{ t('tasks.fieldProgress') }}</label>
             <span class="font-mono tabular-nums">{{ form.progress }}%</span>
           </div>
           <input v-model.number="form.progress" type="range" min="0" max="100" step="5" class="w-full accent-indigo-500" :disabled="!isFormEditable" />
@@ -319,7 +319,7 @@
 
         <div class="space-y-1.5">
           <div class="flex items-center justify-between gap-2">
-            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">任务说明（支持 Markdown）</label>
+            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('tasks.fieldDescription') }}</label>
             <div
               v-if="isFormEditable"
               class="inline-flex p-0.5 rounded-lg border text-[11px]"
@@ -333,7 +333,7 @@
                   : 'color: var(--tb-text-muted);'"
                 @click="descPreview = false"
               >
-                编辑
+                {{ t('tasks.modeEdit') }}
               </button>
               <button
                 type="button"
@@ -343,7 +343,7 @@
                   : 'color: var(--tb-text-muted);'"
                 @click="descPreview = true"
               >
-                预览
+                {{ t('tasks.modePreview') }}
               </button>
             </div>
           </div>
@@ -352,14 +352,14 @@
             class="rounded-xl border px-3 py-2.5 min-h-[76px]"
             style="background: var(--tb-subtle); border-color: var(--tb-border);"
           >
-            <MarkdownBlock :content="form.description" empty-text="暂无任务说明" />
+            <MarkdownBlock :content="form.description" :empty-text="t('tasks.emptyDescription')" />
           </div>
           <textarea
             v-else
             v-model="form.description"
             rows="4"
             class="tb-input resize-y text-xs leading-relaxed"
-            placeholder="补充验收标准或背景信息（支持 Markdown 标题、列表、代码块、表格）…"
+            :placeholder="t('tasks.descriptionPlaceholder')"
             maxlength="5000"
           />
         </div>
@@ -371,7 +371,7 @@
           <div class="flex items-center justify-between text-xs">
             <div class="flex items-center gap-1.5 font-semibold" style="color: var(--tb-text-secondary);">
               <CheckSquare class="w-3.5 h-3.5" />
-              <span>子任务清单</span>
+              <span>{{ t('tasks.subtasksTitle') }}</span>
             </div>
             <span class="font-mono tabular-nums" style="color: var(--tb-text-muted);">{{ subtaskDoneCount }}/{{ subtasks.length }}</span>
           </div>
@@ -383,7 +383,7 @@
             />
           </div>
 
-          <div v-if="detailLoading && subtasks.length === 0" class="text-xs py-2" style="color: var(--tb-text-muted);">加载子任务…</div>
+          <div v-if="detailLoading && subtasks.length === 0" class="text-xs py-2" style="color: var(--tb-text-muted);">{{ t('tasks.loadingSubtasks') }}</div>
 
           <div v-else class="space-y-1.5">
             <div
@@ -408,7 +408,7 @@
                 type="button"
                 class="p-1 rounded cursor-pointer hover:bg-[var(--tb-danger-soft)] shrink-0"
                 style="color: var(--tb-text-muted);"
-                title="删除子任务"
+                :title="t('tasks.deleteSubtaskTitle')"
                 @click="removeSubtask(sub)"
               >
                 <X class="w-3.5 h-3.5" />
@@ -421,10 +421,10 @@
               v-model="subtaskDraft"
               type="text"
               class="tb-input !py-1.5 text-xs"
-              placeholder="+ 添加子任务，回车确认…"
+              :placeholder="t('tasks.subtaskPlaceholder')"
               maxlength="120"
             />
-            <button type="submit" class="tb-btn-ghost !py-1.5 !px-3 text-xs shrink-0" :disabled="subtaskSaving">添加</button>
+            <button type="submit" class="tb-btn-ghost !py-1.5 !px-3 text-xs shrink-0" :disabled="subtaskSaving">{{ t('tasks.addSubtaskBtn') }}</button>
           </form>
         </div>
 
@@ -436,13 +436,13 @@
           <div class="flex items-center justify-between text-xs">
             <div class="flex items-center gap-1.5 font-semibold" style="color: var(--tb-text-secondary);">
               <MessageSquare class="w-3.5 h-3.5" />
-              <span>任务评论</span>
+              <span>{{ t('tasks.commentsTitle') }}</span>
             </div>
             <span class="font-mono tabular-nums" style="color: var(--tb-text-muted);">{{ comments.length }}</span>
           </div>
 
-          <div v-if="detailLoading && comments.length === 0" class="text-xs py-2" style="color: var(--tb-text-muted);">加载评论…</div>
-          <div v-else-if="comments.length === 0" class="text-xs py-2" style="color: var(--tb-text-muted);">暂无评论，来发表第一条讨论吧。</div>
+          <div v-if="detailLoading && comments.length === 0" class="text-xs py-2" style="color: var(--tb-text-muted);">{{ t('tasks.loadingComments') }}</div>
+          <div v-else-if="comments.length === 0" class="text-xs py-2" style="color: var(--tb-text-muted);">{{ t('tasks.emptyComments') }}</div>
           <div v-else class="space-y-2.5">
             <div
               v-for="c in comments"
@@ -456,7 +456,7 @@
                     class="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-semibold text-white shrink-0"
                     style="background: var(--tb-accent);"
                   >{{ (c.initials || c.author_name || 'U').slice(0, 2) }}</div>
-                  <span class="font-medium truncate">{{ c.author_name || '成员' }}</span>
+                  <span class="font-medium truncate">{{ c.author_name || t('tasks.memberFallback') }}</span>
                   <span class="font-mono text-[10px] shrink-0" style="color: var(--tb-text-muted);">{{ fmtTime(c.created_at) }}</span>
                 </div>
                 <button
@@ -464,7 +464,7 @@
                   type="button"
                   class="p-1 rounded cursor-pointer hover:bg-[var(--tb-danger-soft)] shrink-0"
                   style="color: var(--tb-text-muted);"
-                  title="删除评论"
+                  :title="t('tasks.deleteCommentTitle')"
                   @click="removeComment(c)"
                 >
                   <Trash2 class="w-3 h-3" />
@@ -479,12 +479,12 @@
               v-model="commentDraft"
               rows="2"
               class="tb-input resize-none text-xs"
-              placeholder="输入评论内容…"
+              :placeholder="t('tasks.commentPlaceholder')"
               maxlength="1000"
             />
             <div class="flex justify-end">
               <button type="submit" class="tb-btn-ghost !py-1.5 !px-3 text-xs" :disabled="commentSaving || !commentDraft.trim()">
-                {{ commentSaving ? '发送中…' : '发送评论' }}
+                {{ commentSaving ? t('tasks.sendingComment') : t('tasks.sendComment') }}
               </button>
             </div>
           </form>
@@ -498,11 +498,11 @@
           class="tb-btn-danger mr-auto"
           @click="removeTask"
         >
-          <Trash2 class="w-3.5 h-3.5" />删除
+          <Trash2 class="w-3.5 h-3.5" />{{ t('tasks.deleteBtn') }}
         </button>
-        <button type="button" class="tb-btn-ghost" @click="drawerOpen = false">取消</button>
+        <button type="button" class="tb-btn-ghost" @click="drawerOpen = false">{{ t('tasks.cancelBtn') }}</button>
         <button v-if="isFormEditable" type="button" class="tb-btn-primary" :disabled="saving" @click="saveTask">
-          {{ saving ? '保存中…' : (editingId ? '保存修改' : '创建任务') }}
+          {{ saving ? t('tasks.savingBtn') : (editingId ? t('tasks.saveChangesBtn') : t('tasks.createTaskBtn')) }}
         </button>
       </template>
     </SlideDrawer>
@@ -514,6 +514,7 @@
 <script setup>
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { Plus, Search, Trash2, CheckSquare, Square, MessageSquare, X, Download } from 'lucide-vue-next'
 import SlideDrawer from '../components/SlideDrawer.vue'
 import ExportReportModal from '../components/ExportReportModal.vue'
@@ -524,17 +525,18 @@ import { useAuth } from '../stores/auth'
 import { useProjects } from '../stores/projects'
 import { useRealtime } from '../stores/realtime'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const { user, showToast } = useAuth()
 const { projects, activeProjectId, setActiveProject } = useProjects()
 const { onEvent } = useRealtime()
 
-const columns = [
-  { key: 'todo', label: '待处理', dot: '#94a3b8' },
-  { key: 'doing', label: '进行中', dot: '#f59e0b' },
-  { key: 'done', label: '已完成', dot: '#10b981' },
-]
+const columns = computed(() => [
+  { key: 'todo', label: t('tasks.colTodo'), dot: '#94a3b8' },
+  { key: 'doing', label: t('tasks.colDoing'), dot: '#f59e0b' },
+  { key: 'done', label: t('tasks.colDone'), dot: '#10b981' },
+])
 
 const tasks = ref([])
 const members = ref([])
@@ -638,8 +640,8 @@ const subtaskPct = computed(() => {
   return Math.round((subtaskDoneCount.value / subtasks.value.length) * 100)
 })
 
-function prioLabel(p) { return { high: '高', medium: '中', low: '低' }[p] || p }
-function statusLabel(s) { return { todo: '待处理', doing: '进行中', done: '已完成' }[s] || s }
+function prioLabel(p) { return { high: t('tasks.priorityHigh'), medium: t('tasks.priorityMedium'), low: t('tasks.priorityLow') }[p] || p }
+function statusLabel(s) { return { todo: t('tasks.colTodo'), doing: t('tasks.colDoing'), done: t('tasks.colDone') }[s] || s }
 function prioStyle(p) {
   if (p === 'high') return 'background: var(--tb-danger-soft); color: var(--tb-danger);'
   if (p === 'medium') return 'background: var(--tb-warning-soft); color: var(--tb-warning);'
@@ -658,7 +660,7 @@ async function load(silent = false) {
     tasks.value = tRes.items || []
     if (mRes?.members) members.value = mRes.members
   } catch (err) {
-    if (!silent) showToast(err.message || '加载任务失败', 'error')
+    if (!silent) showToast(err.message || t('tasks.loadError'), 'error')
   } finally {
     loading.value = false
   }
@@ -767,7 +769,7 @@ async function toggleSubtask(sub) {
     sub.is_done = prevDone
     const rollbackDone = subtasks.value.filter(s => s.is_done).length
     syncTaskCounts(taskId, { subtask_done: rollbackDone, subtask_total: subtasks.value.length })
-    showToast(err.message || '更新子任务失败', 'error')
+    showToast(err.message || t('tasks.updateSubtaskError'), 'error')
   }
 }
 
@@ -788,7 +790,7 @@ async function addSubtask() {
       subtask_done: subtasks.value.filter(s => s.is_done).length,
     })
   } catch (err) {
-    showToast(err.message || '添加子任务失败', 'error')
+    showToast(err.message || t('tasks.addSubtaskError'), 'error')
   } finally {
     subtaskSaving.value = false
   }
@@ -804,7 +806,7 @@ async function removeSubtask(sub) {
       subtask_done: subtasks.value.filter(s => s.is_done).length,
     })
   } catch (err) {
-    showToast(err.message || '删除子任务失败', 'error')
+    showToast(err.message || t('tasks.deleteSubtaskError'), 'error')
   }
 }
 
@@ -822,7 +824,7 @@ async function submitComment() {
     commentDraft.value = ''
     syncTaskCounts(editingId.value, { comment_count: comments.value.length })
   } catch (err) {
-    showToast(err.message || '评论发送失败', 'error')
+    showToast(err.message || t('tasks.sendCommentError'), 'error')
   } finally {
     commentSaving.value = false
   }
@@ -835,14 +837,14 @@ async function removeComment(c) {
     comments.value = comments.value.filter(item => item.id !== c.id)
     syncTaskCounts(editingId.value, { comment_count: comments.value.length })
   } catch (err) {
-    showToast(err.message || '删除评论失败', 'error')
+    showToast(err.message || t('tasks.deleteCommentError'), 'error')
   }
 }
 
 async function saveTask() {
   formErr.value = ''
   if (!form.title.trim()) {
-    formErr.value = '任务标题不能为空'
+    formErr.value = t('tasks.titleRequired')
     return
   }
   saving.value = true
@@ -865,17 +867,17 @@ async function saveTask() {
       } else {
         tasks.value = tasks.value.map(t => (t.id === updated.id ? updated : t))
       }
-      showToast('任务已更新', 'success')
+      showToast(t('tasks.taskUpdated'), 'success')
     } else {
       const created = await apiFetch('/tasks', { method: 'POST', body: payload })
       if (activeProjectId.value === 0 || created.project_id === activeProjectId.value) {
         tasks.value.unshift(created)
       }
-      showToast('任务已创建', 'success')
+      showToast(t('tasks.taskCreated'), 'success')
     }
     drawerOpen.value = false
   } catch (err) {
-    formErr.value = err.message || '保存失败'
+    formErr.value = err.message || t('tasks.saveError')
   } finally {
     saving.value = false
   }
@@ -898,22 +900,22 @@ async function quickAdd(colKey) {
     })
     tasks.value.unshift(created)
     quickDrafts[colKey] = ''
-    showToast('已添加任务', 'success')
+    showToast(t('tasks.quickAdded'), 'success')
   } catch (err) {
-    showToast(err.message || '创建失败', 'error')
+    showToast(err.message || t('tasks.quickAddError'), 'error')
   }
 }
 
 async function removeTask() {
   if (!editingId.value) return
-  if (!confirm(`确定删除任务 TB-${editingId.value} 吗？`)) return
+  if (!confirm(t('tasks.deleteConfirm', { id: editingId.value }))) return
   try {
     await apiFetch(`/tasks/${editingId.value}`, { method: 'DELETE' })
     tasks.value = tasks.value.filter(t => t.id !== editingId.value)
     drawerOpen.value = false
-    showToast('任务已删除', 'success')
+    showToast(t('tasks.taskDeleted'), 'success')
   } catch (err) {
-    formErr.value = err.message || '删除失败'
+    formErr.value = err.message || t('tasks.deleteError')
   }
 }
 
@@ -964,7 +966,7 @@ async function onDrop(targetCol) {
   } catch (err) {
     task.status = prevStatus
     task.progress = prevProgress
-    showToast(err.message || '移动失败', 'error')
+    showToast(err.message || t('tasks.moveError'), 'error')
   }
 }
 
@@ -990,7 +992,7 @@ async function handleQueryTriggers() {
           const fetched = await apiFetch(`/tasks/${tid}`)
           openDetail(fetched)
         } catch (err) {
-          showToast(err.message || '任务不存在', 'error')
+          showToast(err.message || t('tasks.notFoundError'), 'error')
         }
       }
     }

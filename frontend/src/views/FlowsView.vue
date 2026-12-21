@@ -23,21 +23,21 @@
           to="/admin/templates"
           class="tb-btn-ghost shrink-0 text-xs"
         >
-          管理审批模板 →
+          {{ t('flows.manageTemplates') }}
         </router-link>
         <button
           type="button"
           class="tb-btn-primary shrink-0"
           @click="openLaunch(null)"
         >
-          <Plus class="w-3.5 h-3.5" />发起流程
+          <Plus class="w-3.5 h-3.5" />{{ t('flows.launchFlow') }}
         </button>
       </div>
     </div>
 
     <!-- Instance List (stacked cards on mobile, spacious table on desktop) -->
-    <div v-if="loading" class="tb-card py-12 text-center text-[13px]" style="color: var(--tb-text-muted);">加载中…</div>
-    <div v-else-if="instances.length === 0" class="tb-card py-12 text-center text-[13px]" style="color: var(--tb-text-muted);">该分类下暂无流程记录</div>
+    <div v-if="loading" class="tb-card py-12 text-center text-[13px]" style="color: var(--tb-text-muted);">{{ t('flows.loading') }}</div>
+    <div v-else-if="instances.length === 0" class="tb-card py-12 text-center text-[13px]" style="color: var(--tb-text-muted);">{{ t('flows.emptyList') }}</div>
     <template v-else>
       <div class="md:hidden space-y-3">
         <article
@@ -53,7 +53,7 @@
                 v-if="item.total_steps > 1"
                 class="text-[11px] font-mono px-2 py-0.5 rounded-full font-medium"
                 style="background: var(--tb-accent-soft); color: var(--tb-accent-text);"
-              >第 {{ item.current_step }}/{{ item.total_steps }} 级</span>
+              >{{ t('flows.stepProgress', { current: item.current_step, total: item.total_steps }) }}</span>
               <span class="px-2 py-0.5 rounded-full font-medium" :style="statusStyle(item.status)">{{ statusLabel(item.status) }}</span>
             </div>
           </div>
@@ -69,13 +69,13 @@
           <table class="w-full text-[13px] text-left">
             <thead class="border-b" style="background: var(--tb-subtle); border-color: var(--tb-border); color: var(--tb-text-muted);">
               <tr>
-                <th class="px-5 py-3 font-medium">编号</th>
-                <th class="px-5 py-3 font-medium">流程标题</th>
-                <th class="px-5 py-3 font-medium">类型</th>
-                <th class="px-5 py-3 font-medium">发起人</th>
-                <th class="px-5 py-3 font-medium">审批人</th>
-                <th class="px-5 py-3 font-medium">状态</th>
-                <th class="px-5 py-3 font-medium">进度</th>
+                <th class="px-5 py-3 font-medium">{{ t('flows.tableId') }}</th>
+                <th class="px-5 py-3 font-medium">{{ t('flows.tableTitle') }}</th>
+                <th class="px-5 py-3 font-medium">{{ t('flows.tableType') }}</th>
+                <th class="px-5 py-3 font-medium">{{ t('flows.tableApplicant') }}</th>
+                <th class="px-5 py-3 font-medium">{{ t('flows.tableApprover') }}</th>
+                <th class="px-5 py-3 font-medium">{{ t('flows.tableStatus') }}</th>
+                <th class="px-5 py-3 font-medium">{{ t('flows.tableProgress') }}</th>
               </tr>
             </thead>
             <tbody class="divide-y" style="border-color: var(--tb-border);">
@@ -97,7 +97,7 @@
                       v-if="item.total_steps > 1"
                       class="text-[11px] font-mono px-2 py-0.5 rounded-full font-medium"
                       style="background: var(--tb-accent-soft); color: var(--tb-accent-text);"
-                    >第 {{ item.current_step }}/{{ item.total_steps }} 级</span>
+                    >{{ t('flows.stepProgress', { current: item.current_step, total: item.total_steps }) }}</span>
                   </div>
                 </td>
                 <td class="px-5 py-3.5 font-mono tabular-nums text-xs">{{ item.progress ?? 0 }}%</td>
@@ -111,8 +111,8 @@
     <!-- Launch Flow Slide Drawer -->
     <SlideDrawer
       :open="launchOpen"
-      subtitle="流程模板"
-      :title="selectedTpl ? `发起：${selectedTpl.name}` : '选择流程模板'"
+      :subtitle="t('flows.drawerSubtitle')"
+      :title="selectedTpl ? t('flows.drawerLaunchTitle', { name: selectedTpl.name }) : t('flows.drawerChooseTplTitle')"
       @close="launchOpen = false"
     >
       <div v-if="!selectedTpl" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -132,7 +132,7 @@
                 : 'background: var(--tb-subtle); color: var(--tb-text-muted);'"
             >
               <Lock v-if="tpl.approval_mode === 'fixed'" class="w-2.5 h-2.5" />
-              <span>{{ tpl.approval_mode === 'fixed' ? '固定链' : '自选' }}</span>
+              <span>{{ tpl.approval_mode === 'fixed' ? t('flows.modeFixed') : t('flows.modeCustom') }}</span>
             </span>
           </div>
           <div class="text-xs line-clamp-2" style="color: var(--tb-text-muted);">{{ tpl.description }}</div>
@@ -140,7 +140,7 @@
       </div>
 
       <form v-else class="space-y-3.5" @submit.prevent="submitFlow">
-        <button type="button" class="text-xs underline cursor-pointer" style="color: var(--tb-text-muted);" @click="selectedTpl = null">← 返回重选模板</button>
+        <button type="button" class="text-xs underline cursor-pointer" style="color: var(--tb-text-muted);" @click="selectedTpl = null">{{ t('flows.backToTemplates') }}</button>
 
         <div v-for="field in visibleTplFields" :key="field.name" class="space-y-1">
           <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">
@@ -159,7 +159,7 @@
             class="tb-input"
             :required="field.required"
           >
-            <option value="">请选择成员</option>
+            <option value="">{{ t('flows.selectMemberPlaceholder') }}</option>
             <option v-for="m in members" :key="m.id" :value="String(m.id)">{{ m.name }}（{{ m.role }}）</option>
           </select>
           <div v-else-if="field.type === 'radio'" class="flex flex-wrap gap-2">
@@ -193,12 +193,12 @@
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5">
               <Lock class="w-3.5 h-3.5 shrink-0" style="color: var(--tb-accent-text);" />
-              <span class="text-xs font-semibold" style="color: var(--tb-text-secondary);">固定审批链（由模板锁定）</span>
+              <span class="text-xs font-semibold" style="color: var(--tb-text-secondary);">{{ t('flows.fixedChainTitle') }}</span>
             </div>
             <span
               class="text-[10px] px-2 py-0.5 rounded-full font-medium"
               style="background: var(--tb-accent-soft); color: var(--tb-accent-text);"
-            >不可修改</span>
+            >{{ t('flows.lockedBadge') }}</span>
           </div>
 
           <div v-if="fixedApprovers.length > 0" class="flex flex-wrap items-center gap-1.5">
@@ -214,11 +214,11 @@
             </template>
           </div>
           <div v-else class="text-xs font-medium" style="color: var(--tb-text-secondary);">
-            默认由系统管理员终审
+            {{ t('flows.fixedAdminFallback') }}
           </div>
 
           <p class="text-[11px]" style="color: var(--tb-text-muted);">
-            审批节点由管理员在流程模板中统一配置，发起人不可修改
+            {{ t('flows.fixedChainHint') }}
           </p>
         </div>
 
@@ -226,14 +226,14 @@
         <div v-else class="p-3.5 rounded-xl border space-y-2.5" style="background: var(--tb-subtle); border-color: var(--tb-border);">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5">
-              <span class="text-xs font-semibold" style="color: var(--tb-text-secondary);">多级审批链（串行节点）</span>
+              <span class="text-xs font-semibold" style="color: var(--tb-text-secondary);">{{ t('flows.customChainTitle') }}</span>
               <span class="text-[11px]" style="color: var(--tb-danger);">*</span>
             </div>
-            <span class="text-[11px] font-mono" style="color: var(--tb-text-muted);">{{ approvers.length }}/5 级</span>
+            <span class="text-[11px] font-mono" style="color: var(--tb-text-muted);">{{ t('flows.chainLimit', { count: approvers.length }) }}</span>
           </div>
 
           <p v-if="!canSelfApprove" class="text-[11px]" style="color: var(--tb-text-muted);">
-            该流程不允许发起人自审
+            {{ t('flows.noSelfApproveHint') }}
           </p>
 
           <div class="space-y-2">
@@ -245,20 +245,20 @@
               <span
                 class="text-[11px] font-mono px-2 py-1 rounded-md shrink-0 font-medium"
                 style="background: var(--tb-accent-soft); color: var(--tb-accent-text);"
-              >第 {{ idx + 1 }} 级</span>
+              >{{ t('flows.stepLevel', { n: idx + 1 }) }}</span>
               <select
                 v-model="approvers[idx]"
                 class="tb-input !py-1.5 text-xs flex-1 min-w-0"
                 required
               >
-                <option value="">请选择审批人</option>
+                <option value="">{{ t('flows.selectApproverPlaceholder') }}</option>
                 <option v-for="m in approverOptions" :key="m.id" :value="String(m.id)">{{ m.name }}（{{ m.role }}）</option>
               </select>
               <button
                 type="button"
                 class="p-1.5 rounded-md border cursor-pointer transition-colors disabled:opacity-35 disabled:cursor-not-allowed hover:bg-[var(--tb-surface)]"
                 style="border-color: var(--tb-border); color: var(--tb-text-secondary);"
-                title="上移"
+                :title="t('flows.moveUp')"
                 :disabled="idx === 0"
                 @click="moveApprover(idx, -1)"
               >
@@ -268,7 +268,7 @@
                 type="button"
                 class="p-1.5 rounded-md border cursor-pointer transition-colors disabled:opacity-35 disabled:cursor-not-allowed hover:bg-[var(--tb-surface)]"
                 style="border-color: var(--tb-border); color: var(--tb-text-secondary);"
-                title="下移"
+                :title="t('flows.moveDown')"
                 :disabled="idx === approvers.length - 1"
                 @click="moveApprover(idx, 1)"
               >
@@ -279,7 +279,7 @@
                 type="button"
                 class="p-1.5 rounded-md cursor-pointer hover:bg-[var(--tb-danger-soft)]"
                 style="color: var(--tb-danger);"
-                title="移除此节点"
+                :title="t('flows.removeStep')"
                 @click="removeApprover(idx)"
               >
                 <Trash2 class="w-3.5 h-3.5" />
@@ -294,16 +294,16 @@
             style="border-color: var(--tb-border-strong); color: var(--tb-accent-text); background: var(--tb-surface);"
             @click="addApprover"
           >
-            + 添加下一级审批人
+            {{ t('flows.addNextApprover') }}
           </button>
         </div>
 
         <!-- CC Recipients Picker -->
         <div class="p-3.5 rounded-xl border space-y-2.5" style="background: var(--tb-subtle); border-color: var(--tb-border);">
           <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-semibold" style="color: var(--tb-text-secondary);">抄送人（CC{{ lockedCCUsers.length ? '，含模板固定抄送' : '，可选' }}）</span>
+            <span class="text-xs font-semibold" style="color: var(--tb-text-secondary);">{{ t('flows.ccTitlePrefix') }}{{ lockedCCUsers.length ? t('flows.ccTitleWithLocked') : t('flows.ccTitleOptional') }}</span>
             <span v-if="totalCCCount > 0" class="text-[11px] font-mono" style="color: var(--tb-text-muted);">
-              已选 {{ totalCCCount }} 人
+              {{ t('flows.ccSelectedCount', { count: totalCCCount }) }}
             </span>
           </div>
 
@@ -313,7 +313,7 @@
               :key="`locked-${m.id}`"
               class="inline-flex items-center gap-1.5 pl-1.5 pr-2 py-1 rounded-full border text-xs"
               style="background: var(--tb-accent-soft); border-color: var(--tb-border-strong); color: var(--tb-accent-text);"
-              title="模板固定抄送人，不可移除"
+              :title="t('flows.ccLockedTitle')"
             >
               <span
                 class="w-4 h-4 rounded-full text-[9px] font-semibold text-white flex items-center justify-center shrink-0"
@@ -337,7 +337,7 @@
               <button
                 type="button"
                 class="cursor-pointer opacity-60 hover:opacity-100"
-                title="移除抄送人"
+                :title="t('flows.removeCC')"
                 @click="removeCC(m.id)"
               >
                 <X class="w-3 h-3" />
@@ -350,7 +350,7 @@
             :value="''"
             @change="onAddCC($event)"
           >
-            <option value="">+ 添加抄送成员…</option>
+            <option value="">{{ t('flows.addCCPlaceholder') }}</option>
             <option v-for="m in availableCCMembers" :key="m.id" :value="String(m.id)">
               {{ m.name }}（{{ m.role }}）
             </option>
@@ -361,9 +361,9 @@
       </form>
 
       <template v-if="selectedTpl" #footer>
-        <button type="button" class="tb-btn-ghost" @click="launchOpen = false">取消</button>
+        <button type="button" class="tb-btn-ghost" @click="launchOpen = false">{{ t('flows.cancelBtn') }}</button>
         <button type="button" class="tb-btn-primary" :disabled="submitting" @click="submitFlow">
-          {{ submitting ? '提交中…' : '提交申请' }}
+          {{ submitting ? t('flows.submittingBtn') : t('flows.submitBtn') }}
         </button>
       </template>
     </SlideDrawer>
@@ -372,33 +372,33 @@
     <SlideDrawer
       :open="detailOpen"
       :subtitle="detail ? `FL-${detail.id} · ${detail.template_name}` : ''"
-      :title="detail?.title || '流程详情'"
+      :title="detail?.title || t('flows.detailDefaultTitle')"
       @close="detailOpen = false"
     >
       <div v-if="detail" class="space-y-5 text-xs">
         <div class="grid grid-cols-2 gap-3 p-3 rounded-xl border" style="background: var(--tb-subtle); border-color: var(--tb-border);">
           <div>
-            <div style="color: var(--tb-text-muted);">状态</div>
+            <div style="color: var(--tb-text-muted);">{{ t('flows.detailStatus') }}</div>
             <div class="flex flex-wrap items-center gap-1.5 mt-1">
               <span class="inline-block px-2 py-0.5 rounded-full font-medium" :style="statusStyle(detail.status)">{{ statusLabel(detail.status) }}</span>
               <span
                 v-if="detail.total_steps > 1"
                 class="inline-block font-mono px-2 py-0.5 rounded-full font-medium"
                 style="background: var(--tb-accent-soft); color: var(--tb-accent-text);"
-              >第 {{ detail.current_step }}/{{ detail.total_steps }} 级</span>
+              >{{ t('flows.stepProgress', { current: detail.current_step, total: detail.total_steps }) }}</span>
             </div>
           </div>
-          <div><div style="color: var(--tb-text-muted);">进度</div><div class="font-mono font-semibold mt-1">{{ detail.progress ?? 0 }}%</div></div>
-          <div><div style="color: var(--tb-text-muted);">发起人</div><div class="font-medium mt-1">{{ detail.applicant_name || '-' }}</div></div>
-          <div><div style="color: var(--tb-text-muted);">{{ detail.total_steps > 1 ? '当前审批人' : '审批人' }}</div><div class="font-medium mt-1">{{ detail.assignee_name || '-' }}</div></div>
+          <div><div style="color: var(--tb-text-muted);">{{ t('flows.detailProgress') }}</div><div class="font-mono font-semibold mt-1">{{ detail.progress ?? 0 }}%</div></div>
+          <div><div style="color: var(--tb-text-muted);">{{ t('flows.detailApplicant') }}</div><div class="font-medium mt-1">{{ detail.applicant_name || '-' }}</div></div>
+          <div><div style="color: var(--tb-text-muted);">{{ detail.total_steps > 1 ? t('flows.detailCurrentApprover') : t('flows.detailApprover') }}</div><div class="font-medium mt-1">{{ detail.assignee_name || '-' }}</div></div>
         </div>
 
         <!-- Approval Stepper -->
         <div v-if="detail.steps?.length" class="space-y-2">
           <div class="flex items-center justify-between">
-            <span class="font-medium" style="color: var(--tb-text-secondary);">审批节点进度</span>
+            <span class="font-medium" style="color: var(--tb-text-secondary);">{{ t('flows.stepperTitle') }}</span>
             <span v-if="detail.total_steps > 1" class="font-mono text-[11px]" style="color: var(--tb-text-muted);">
-              第 {{ detail.current_step }}/{{ detail.total_steps }} 级
+              {{ t('flows.stepProgress', { current: detail.current_step, total: detail.total_steps }) }}
             </span>
           </div>
           <div class="space-y-2">
@@ -421,10 +421,10 @@
                       class="w-5 h-5 rounded-full text-[10px] font-semibold text-white flex items-center justify-center shrink-0"
                       style="background: var(--tb-accent);"
                     >{{ (step.initials || step.approver_name || '?').slice(0, 2) }}</span>
-                    <span class="font-medium">{{ step.approver_name || `成员 #${step.approver_id}` }}</span>
+                    <span class="font-medium">{{ step.approver_name || t('flows.memberFallback', { id: step.approver_id }) }}</span>
                   </div>
                   <div v-if="step.comment" class="text-[11px]" style="color: var(--tb-text-secondary);">
-                    意见：{{ step.comment }}
+                    {{ t('flows.stepComment', { comment: step.comment }) }}
                   </div>
                   <div v-if="step.acted_at" class="font-mono text-[10px]" style="color: var(--tb-text-muted);">
                     {{ fmtTime(step.acted_at) }}
@@ -441,7 +441,7 @@
 
         <!-- CC Recipients -->
         <div v-if="detail.cc_users?.length" class="space-y-2">
-          <div class="font-medium" style="color: var(--tb-text-secondary);">抄送人</div>
+          <div class="font-medium" style="color: var(--tb-text-secondary);">{{ t('flows.ccListTitle') }}</div>
           <div class="flex flex-wrap gap-1.5">
             <span
               v-for="cc in detail.cc_users"
@@ -459,7 +459,7 @@
         </div>
 
         <div v-if="detailEntries.length" class="space-y-2">
-          <div class="font-medium" style="color: var(--tb-text-secondary);">表单内容</div>
+          <div class="font-medium" style="color: var(--tb-text-secondary);">{{ t('flows.formContentTitle') }}</div>
           <dl class="divide-y rounded-xl border" style="border-color: var(--tb-border);">
             <div v-for="[k, v] in detailEntries" :key="k" class="px-3 py-2 flex justify-between gap-3">
               <dt style="color: var(--tb-text-muted);">{{ k }}</dt>
@@ -471,19 +471,19 @@
         <!-- Contextual Progress Update -->
         <div v-if="canProgress" class="p-3 rounded-xl border space-y-2" style="border-color: var(--tb-border);">
           <div class="flex items-center justify-between">
-            <span class="font-medium" style="color: var(--tb-text-secondary);">更新执行进度</span>
+            <span class="font-medium" style="color: var(--tb-text-secondary);">{{ t('flows.updateProgressTitle') }}</span>
             <span class="font-mono tabular-nums">{{ progressDraft }}%</span>
           </div>
           <input v-model.number="progressDraft" type="range" min="0" max="100" step="5" class="w-full accent-indigo-500" />
           <div class="flex justify-end">
-            <button type="button" class="tb-btn-ghost !py-1 !px-2.5" :disabled="acting" @click="updateProgress">保存进度</button>
+            <button type="button" class="tb-btn-ghost !py-1 !px-2.5" :disabled="acting" @click="updateProgress">{{ t('flows.saveProgressBtn') }}</button>
           </div>
         </div>
 
         <!-- Approval / Cancel Comment -->
         <div v-if="canDecide || canCancel" class="space-y-1.5">
-          <label class="font-medium" style="color: var(--tb-text-secondary);">处理意见</label>
-          <textarea v-model="actionComment" rows="2" class="tb-input resize-none" placeholder="可选填写审批意见或备注…" />
+          <label class="font-medium" style="color: var(--tb-text-secondary);">{{ t('flows.actionCommentLabel') }}</label>
+          <textarea v-model="actionComment" rows="2" class="tb-input resize-none" :placeholder="t('flows.actionCommentPlaceholder')" />
         </div>
 
         <!-- Attachments -->
@@ -491,11 +491,11 @@
 
         <!-- Timeline Logs -->
         <div class="space-y-2">
-          <div class="font-medium" style="color: var(--tb-text-secondary);">流转记录</div>
+          <div class="font-medium" style="color: var(--tb-text-secondary);">{{ t('flows.timelineTitle') }}</div>
           <div class="space-y-2.5 border-l pl-3.5" style="border-color: var(--tb-border-strong);">
             <div v-for="log in detail.logs" :key="log.id" class="space-y-0.5">
               <div>
-                <span class="font-medium">{{ log.operator_name || '系统' }}</span>
+                <span class="font-medium">{{ log.operator_name || t('flows.systemOperator') }}</span>
                 <span class="ml-1.5" style="color: var(--tb-text-muted);">{{ actionLabel(log.action) }}</span>
               </div>
               <div v-if="log.comment" style="color: var(--tb-text-secondary);">{{ log.comment }}</div>
@@ -506,10 +506,10 @@
       </div>
 
       <template v-if="detail && (canDecide || canCancel)" #footer>
-        <button v-if="canCancel" type="button" class="tb-btn-danger mr-auto" :disabled="acting" @click="runAction('cancel')">撤销申请</button>
+        <button v-if="canCancel" type="button" class="tb-btn-danger mr-auto" :disabled="acting" @click="runAction('cancel')">{{ t('flows.cancelFlowBtn') }}</button>
         <template v-if="canDecide">
-          <button type="button" class="tb-btn-danger" :disabled="acting" @click="runAction('reject')">驳回</button>
-          <button type="button" class="tb-btn-primary" :disabled="acting" @click="runAction('approve')">通过</button>
+          <button type="button" class="tb-btn-danger" :disabled="acting" @click="runAction('reject')">{{ t('flows.rejectBtn') }}</button>
+          <button type="button" class="tb-btn-primary" :disabled="acting" @click="runAction('approve')">{{ t('flows.approveBtn') }}</button>
         </template>
       </template>
     </SlideDrawer>
@@ -519,6 +519,7 @@
 <script setup>
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { Plus, ArrowUp, ArrowDown, Trash2, X, Lock } from 'lucide-vue-next'
 import SlideDrawer from '../components/SlideDrawer.vue'
 import AttachmentSection from '../components/AttachmentSection.vue'
@@ -526,18 +527,19 @@ import { apiFetch } from '../api/http'
 import { useAuth } from '../stores/auth'
 import { useRealtime } from '../stores/realtime'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const { user, todoCount, refreshTodoCount, showToast } = useAuth()
 const { onEvent } = useRealtime()
 let stopListen = null
 
-const tabs = [
-  { key: 'todo', label: '待我审批' },
-  { key: 'mine', label: '我发起的' },
-  { key: 'handled', label: '我已处理' },
-  { key: 'cc', label: '抄送给我' },
-]
+const tabs = computed(() => [
+  { key: 'todo', label: t('flows.tabTodo') },
+  { key: 'mine', label: t('flows.tabMine') },
+  { key: 'handled', label: t('flows.tabHandled') },
+  { key: 'cc', label: t('flows.tabCc') },
+])
 
 const activeTab = ref('todo')
 const instances = ref([])
@@ -565,9 +567,9 @@ const tplFields = computed(() => {
   const fields = selectedTpl.value?.form_schema?.fields
   if (Array.isArray(fields) && fields.length > 0) return fields
   return [
-    { name: 'title', label: '申请标题', type: 'text', required: true },
-    { name: 'assignee', label: '审批人', type: 'select', options_source: 'users', required: true },
-    { name: 'description', label: '说明', type: 'textarea', required: false },
+    { name: 'title', label: t('flows.fallbackFieldTitle'), type: 'text', required: true },
+    { name: 'assignee', label: t('flows.fallbackFieldAssignee'), type: 'select', options_source: 'users', required: true },
+    { name: 'description', label: t('flows.fallbackFieldDescription'), type: 'textarea', required: false },
   ]
 })
 
@@ -618,14 +620,19 @@ const detailEntries = computed(() => {
     .map(([k, v]) => {
       if (k === 'assignee') {
         const m = members.value.find(u => String(u.id) === String(v))
-        if (m) return ['审批人', m.name]
+        if (m) return [t('flows.approverLabel'), m.name]
       }
       return [k, v]
     })
 })
 
 function statusLabel(s) {
-  return { pending: '待处理', approved: '已通过', rejected: '已驳回', cancelled: '已撤销' }[s] || s
+  return {
+    pending: t('flows.statusPending'),
+    approved: t('flows.statusApproved'),
+    rejected: t('flows.statusRejected'),
+    cancelled: t('flows.statusCancelled'),
+  }[s] || s
 }
 function statusStyle(s) {
   if (s === 'approved') return 'background: var(--tb-success-soft); color: var(--tb-success);'
@@ -637,7 +644,12 @@ function isCurrentStep(step) {
   return detail.value?.status === 'pending' && step.status === 'pending' && step.step_order === detail.value.current_step
 }
 function stepStatusLabel(s) {
-  return { approved: '已通过', pending: '待审批', rejected: '已驳回', skipped: '已跳过' }[s] || s
+  return {
+    approved: t('flows.stepApproved'),
+    pending: t('flows.stepPending'),
+    rejected: t('flows.stepRejected'),
+    skipped: t('flows.stepSkipped'),
+  }[s] || s
 }
 function stepStatusStyle(s) {
   if (s === 'approved') return 'background: var(--tb-success-soft); color: var(--tb-success);'
@@ -653,12 +665,12 @@ function stepBadgeStyle(s) {
 }
 function actionLabel(a) {
   return {
-    submit: '发起了申请',
-    approve: '通过了申请',
-    step_approved: '通过了当前审批节点',
-    reject: '驳回了申请',
-    cancel: '撤销了申请',
-    update_progress: '更新了进度',
+    submit: t('flows.actionSubmit'),
+    approve: t('flows.actionApprove'),
+    step_approved: t('flows.actionStepApproved'),
+    reject: t('flows.actionReject'),
+    cancel: t('flows.actionCancel'),
+    update_progress: t('flows.actionUpdateProgress'),
   }[a] || a
 }
 function fmtTime(iso) { return iso ? iso.replace('T', ' ').replace('Z', '') : '-' }
@@ -669,7 +681,7 @@ async function loadInstances(silent = false) {
     const res = await apiFetch(`/flows/instances?type=${encodeURIComponent(activeTab.value)}`)
     instances.value = res.items || []
   } catch (err) {
-    if (!silent) showToast(err.message || '加载失败', 'error')
+    if (!silent) showToast(err.message || t('flows.loadError'), 'error')
   } finally {
     loading.value = false
   }
@@ -746,7 +758,7 @@ async function submitFlow() {
   launchErr.value = ''
   for (const f of visibleTplFields.value) {
     if (f.required && !String(formData[f.name] ?? '').trim()) {
-      launchErr.value = `请填写「${f.label}」`
+      launchErr.value = t('flows.fillRequired', { label: f.label })
       return
     }
   }
@@ -757,7 +769,7 @@ async function submitFlow() {
   } else {
     approverIds = approvers.value.map(v => Number(v)).filter(n => n > 0)
     if (approverIds.length !== approvers.value.length || approverIds.length === 0) {
-      launchErr.value = '请为每一级审批节点选择审批人'
+      launchErr.value = t('flows.selectAllApprovers')
       return
     }
     payloadFormData.assignee = String(approverIds[0])
@@ -775,13 +787,13 @@ async function submitFlow() {
       },
     })
     launchOpen.value = false
-    showToast('流程已发起', 'success')
+    showToast(t('flows.flowSubmitted'), 'success')
     await Promise.all([loadInstances(), refreshTodoCount()])
     detail.value = created
     progressDraft.value = created.progress ?? 0
     detailOpen.value = true
   } catch (err) {
-    launchErr.value = err.message || '提交失败'
+    launchErr.value = err.message || t('flows.submitError')
   } finally {
     submitting.value = false
   }
@@ -795,7 +807,7 @@ async function openDetail(id) {
     actionComment.value = ''
     detailOpen.value = true
   } catch (err) {
-    showToast(err.message || '读取详情失败', 'error')
+    showToast(err.message || t('flows.loadDetailError'), 'error')
   }
 }
 
@@ -809,10 +821,10 @@ async function runAction(action) {
     })
     detail.value = updated
     actionComment.value = ''
-    showToast('操作成功', 'success')
+    showToast(t('flows.actionSuccess'), 'success')
     await Promise.all([loadInstances(), refreshTodoCount()])
   } catch (err) {
-    showToast(err.message || '操作失败', 'error')
+    showToast(err.message || t('flows.actionError'), 'error')
   } finally {
     acting.value = false
   }
@@ -824,13 +836,13 @@ async function updateProgress() {
   try {
     const updated = await apiFetch(`/flows/instances/${detail.value.id}/progress`, {
       method: 'POST',
-      body: { progress: Number(progressDraft.value), comment: `进度更新至 ${progressDraft.value}%` },
+      body: { progress: Number(progressDraft.value), comment: t('flows.progressComment', { progress: progressDraft.value }) },
     })
     detail.value = updated
-    showToast('进度已更新', 'success')
+    showToast(t('flows.progressUpdated'), 'success')
     await loadInstances()
   } catch (err) {
-    showToast(err.message || '更新失败', 'error')
+    showToast(err.message || t('flows.progressUpdateError'), 'error')
   } finally {
     acting.value = false
   }

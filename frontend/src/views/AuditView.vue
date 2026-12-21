@@ -2,25 +2,25 @@
   <div class="space-y-4">
     <div v-if="!hasPermission('team:manage')" class="tb-card p-10 text-center space-y-3">
       <ShieldCheck class="w-8 h-8 mx-auto opacity-40" />
-      <div class="text-sm font-semibold">需要管理员权限</div>
-      <p class="text-xs" style="color: var(--tb-text-muted);">审计日志仅对拥有 team:manage 权限的管理员开放。</p>
-      <router-link to="/dashboard" class="tb-btn-ghost">返回总览看板</router-link>
+      <div class="text-sm font-semibold">{{ t('audit.noPermTitle') }}</div>
+      <p class="text-xs" style="color: var(--tb-text-muted);">{{ t('audit.noPermDesc') }}</p>
+      <router-link to="/dashboard" class="tb-btn-ghost">{{ t('audit.backDashboard') }}</router-link>
     </div>
 
     <template v-else>
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 class="text-base font-semibold tracking-tight">操作审计日志</h2>
-          <p class="text-xs mt-0.5" style="color: var(--tb-text-muted);">记录登录、改密、成员变更、任务与审批流关键操作。</p>
+          <h2 class="text-base font-semibold tracking-tight">{{ t('audit.title') }}</h2>
+          <p class="text-xs mt-0.5" style="color: var(--tb-text-muted);">{{ t('audit.subtitle') }}</p>
         </div>
         <div class="flex items-center gap-2">
-          <input v-model="keyword" type="text" placeholder="搜索动作 / 操作人 / 详情…" class="tb-input !w-60 !py-1.5" />
-          <button type="button" class="tb-btn-ghost !py-1.5" @click="load">刷新</button>
+          <input v-model="keyword" type="text" :placeholder="t('audit.searchPlaceholder')" class="tb-input !w-60 !py-1.5" />
+          <button type="button" class="tb-btn-ghost !py-1.5" @click="load">{{ t('audit.refresh') }}</button>
         </div>
       </div>
 
-      <div v-if="loading" class="tb-card py-12 text-center text-[13px]" style="color: var(--tb-text-muted);">加载中…</div>
-      <div v-else-if="filtered.length === 0" class="tb-card py-12 text-center text-[13px]" style="color: var(--tb-text-muted);">暂无匹配的审计记录</div>
+      <div v-if="loading" class="tb-card py-12 text-center text-[13px]" style="color: var(--tb-text-muted);">{{ t('audit.loading') }}</div>
+      <div v-else-if="filtered.length === 0" class="tb-card py-12 text-center text-[13px]" style="color: var(--tb-text-muted);">{{ t('audit.empty') }}</div>
       <template v-else>
         <div class="md:hidden space-y-2.5">
           <article v-for="row in filtered" :key="row.id" class="tb-card p-4 space-y-1.5 text-xs">
@@ -37,12 +37,12 @@
             <table class="w-full text-[13px] text-left">
               <thead class="border-b" style="background: var(--tb-subtle); border-color: var(--tb-border); color: var(--tb-text-muted);">
                 <tr>
-                  <th class="px-5 py-3 font-medium">时间 (UTC)</th>
-                  <th class="px-5 py-3 font-medium">操作人</th>
-                  <th class="px-5 py-3 font-medium">动作</th>
-                  <th class="px-5 py-3 font-medium">对象</th>
-                  <th class="px-5 py-3 font-medium">详情</th>
-                  <th class="px-5 py-3 font-medium">来源 IP</th>
+                  <th class="px-5 py-3 font-medium">{{ t('audit.table.time') }}</th>
+                  <th class="px-5 py-3 font-medium">{{ t('audit.table.actor') }}</th>
+                  <th class="px-5 py-3 font-medium">{{ t('audit.table.action') }}</th>
+                  <th class="px-5 py-3 font-medium">{{ t('audit.table.target') }}</th>
+                  <th class="px-5 py-3 font-medium">{{ t('audit.table.detail') }}</th>
+                  <th class="px-5 py-3 font-medium">{{ t('audit.table.ip') }}</th>
                 </tr>
               </thead>
               <tbody class="divide-y" style="border-color: var(--tb-border);">
@@ -67,10 +67,12 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ShieldCheck } from 'lucide-vue-next'
 import { apiFetch } from '../api/http'
 import { useAuth } from '../stores/auth'
 
+const { t } = useI18n()
 const { hasPermission } = useAuth()
 const items = ref([])
 const loading = ref(false)

@@ -11,7 +11,7 @@
           style="background: var(--tb-surface-elevated); border-color: var(--tb-border-strong); color: var(--tb-text);"
           role="dialog"
           aria-modal="true"
-          aria-label="导出周报与任务数据"
+          :aria-label="t('exportReport.dialogLabel')"
         >
           <!-- Header -->
           <div
@@ -26,15 +26,15 @@
                 <FileText class="w-4 h-4" />
               </div>
               <div class="min-w-0">
-                <h2 class="text-[15px] font-semibold truncate">导出 Markdown 周报 &amp; CSV</h2>
-                <p class="text-xs truncate" style="color: var(--tb-text-muted);">一键生成周报并复制至飞书、Notion、微信或导出表格</p>
+                <h2 class="text-[15px] font-semibold truncate">{{ t('exportReport.title') }}</h2>
+                <p class="text-xs truncate" style="color: var(--tb-text-muted);">{{ t('exportReport.subtitle') }}</p>
               </div>
             </div>
             <button
               type="button"
               class="p-2 rounded-lg cursor-pointer transition-colors hover:bg-[var(--tb-subtle)] shrink-0"
               style="color: var(--tb-text-muted);"
-              aria-label="关闭导出弹窗"
+              :aria-label="t('exportReport.closeAria')"
               @click="$emit('close')"
             >
               <X class="w-4 h-4" />
@@ -47,9 +47,9 @@
             style="background: var(--tb-bg); border-color: var(--tb-border);"
           >
             <div class="flex items-center gap-2 min-w-0">
-              <label class="text-xs font-medium shrink-0" style="color: var(--tb-text-secondary);">数据范围</label>
+              <label class="text-xs font-medium shrink-0" style="color: var(--tb-text-secondary);">{{ t('exportReport.scopeLabel') }}</label>
               <select v-model.number="scopeProjectId" class="tb-input !py-1.5 !px-2.5 text-xs sm:!w-52">
-                <option :value="0">全部空间</option>
+                <option :value="0">{{ t('exportReport.allProjects') }}</option>
                 <option v-for="p in scopeOptions" :key="p.id" :value="p.id">
                   {{ p.name }}（{{ p.key_code }}）
                 </option>
@@ -57,7 +57,7 @@
             </div>
 
             <div class="flex items-center justify-between sm:justify-end gap-2">
-              <span class="text-xs font-medium shrink-0" style="color: var(--tb-text-secondary);">统计周期</span>
+              <span class="text-xs font-medium shrink-0" style="color: var(--tb-text-secondary);">{{ t('exportReport.periodLabel') }}</span>
               <div
                 class="inline-flex p-0.5 rounded-lg border text-xs"
                 style="background: var(--tb-surface); border-color: var(--tb-border);"
@@ -81,7 +81,7 @@
           <!-- Preview Body -->
           <div class="flex-1 overflow-y-auto p-5 sm:p-6 space-y-3 min-h-[240px]">
             <div class="flex items-center justify-between text-xs">
-              <span class="font-medium" style="color: var(--tb-text-secondary);">Markdown 周报预览</span>
+              <span class="font-medium" style="color: var(--tb-text-secondary);">{{ t('exportReport.previewTitle') }}</span>
               <button
                 type="button"
                 class="inline-flex items-center gap-1 cursor-pointer hover:opacity-80 transition-opacity disabled:opacity-40"
@@ -90,7 +90,7 @@
                 @click="loadPreview"
               >
                 <RefreshCw class="w-3 h-3" :class="loading ? 'animate-spin' : ''" />
-                <span>刷新</span>
+                <span>{{ t('exportReport.refreshBtn') }}</span>
               </button>
             </div>
 
@@ -99,7 +99,7 @@
               class="rounded-xl border py-14 text-center text-xs"
               style="background: var(--tb-subtle); border-color: var(--tb-border); color: var(--tb-text-muted);"
             >
-              正在生成周报预览…
+              {{ t('exportReport.generatingPreview') }}
             </div>
 
             <div
@@ -108,7 +108,7 @@
               style="background: var(--tb-danger-soft); border-color: var(--tb-danger); color: var(--tb-danger);"
             >
               <span>{{ errorMsg }}</span>
-              <button type="button" class="underline cursor-pointer shrink-0" @click="loadPreview">重试</button>
+              <button type="button" class="underline cursor-pointer shrink-0" @click="loadPreview">{{ t('exportReport.retryBtn') }}</button>
             </div>
 
             <pre
@@ -131,7 +131,7 @@
                 @click="downloadFile('md')"
               >
                 <Download class="w-3.5 h-3.5" />
-                <span>{{ downloading === 'md' ? '导出中…' : '下载 .md 文件' }}</span>
+                <span>{{ downloading === 'md' ? t('exportReport.exportingBtn') : t('exportReport.downloadMdBtn') }}</span>
               </button>
               <button
                 type="button"
@@ -140,7 +140,7 @@
                 @click="downloadFile('csv')"
               >
                 <FileSpreadsheet class="w-3.5 h-3.5" />
-                <span>{{ downloading === 'csv' ? '导出中…' : '导出 CSV 任务表' }}</span>
+                <span>{{ downloading === 'csv' ? t('exportReport.exportingBtn') : t('exportReport.downloadCsvBtn') }}</span>
               </button>
             </div>
 
@@ -152,7 +152,7 @@
             >
               <Check v-if="copied" class="w-3.5 h-3.5" />
               <Copy v-else class="w-3.5 h-3.5" />
-              <span>{{ copied ? '已复制' : '一键复制 Markdown' }}</span>
+              <span>{{ copied ? t('exportReport.copiedBtn') : t('exportReport.copyMdBtn') }}</span>
             </button>
           </div>
         </div>
@@ -164,6 +164,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { X, Copy, Check, Download, FileText, FileSpreadsheet, RefreshCw } from 'lucide-vue-next'
 import { clearAuthState, useAuth } from '../stores/auth'
 import { useProjects } from '../stores/projects'
@@ -173,15 +174,16 @@ const props = defineProps({
 })
 const emit = defineEmits(['close'])
 
+const { t } = useI18n()
 const router = useRouter()
 const { showToast } = useAuth()
 const { projects, visibleProjects, activeProjectId, fetchProjects } = useProjects()
 
-const dayOptions = [
-  { value: 7, label: '近 7 天' },
-  { value: 14, label: '近 14 天' },
-  { value: 30, label: '近 30 天' },
-]
+const dayOptions = computed(() => [
+  { value: 7, label: t('exportReport.last7Days') },
+  { value: 14, label: t('exportReport.last14Days') },
+  { value: 30, label: t('exportReport.last30Days') },
+])
 
 const scopeProjectId = ref(0)
 const days = ref(7)
@@ -217,7 +219,7 @@ async function extractFetchError(response) {
   } catch {
     // ignore parse error
   }
-  return '导出请求失败，请重试'
+  return t('exportReport.exportFailed')
 }
 
 function handleUnauthorized() {
@@ -247,7 +249,7 @@ async function loadPreview() {
     markdownText.value = await res.text()
   } catch {
     if (reqId === previewReqId) {
-      errorMsg.value = '网络异常，无法加载周报预览'
+      errorMsg.value = t('exportReport.previewLoadError')
     }
   } finally {
     if (reqId === previewReqId) {
@@ -278,9 +280,9 @@ async function copyMarkdown() {
       copied.value = false
       copyTimer = null
     }, 2000)
-    showToast('Markdown 周报已复制到剪贴板', 'success')
+    showToast(t('exportReport.copySuccess'), 'success')
   } catch {
-    showToast('复制失败，请手动全选复制', 'error')
+    showToast(t('exportReport.copyError'), 'error')
   }
 }
 
@@ -321,9 +323,9 @@ async function downloadFile(kind) {
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(objectUrl)
-    showToast(isCsv ? 'CSV 任务表已开始下载' : 'Markdown 周报已开始下载', 'success')
+    showToast(isCsv ? t('exportReport.csvStarted') : t('exportReport.mdStarted'), 'success')
   } catch {
-    showToast('导出下载失败，请重试', 'error')
+    showToast(t('exportReport.downloadError'), 'error')
   } finally {
     downloading.value = ''
   }

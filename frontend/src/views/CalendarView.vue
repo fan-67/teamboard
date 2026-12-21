@@ -15,7 +15,7 @@
           @click="activeTab = 'calendar'"
         >
           <CalendarDays class="w-3.5 h-3.5" />
-          <span>团队日历</span>
+          <span>{{ t('calendar.tabCalendar') }}</span>
         </button>
         <button
           type="button"
@@ -26,7 +26,7 @@
           @click="activeTab = 'polls'"
         >
           <Vote class="w-3.5 h-3.5" />
-          <span>开会时间投票</span>
+          <span>{{ t('calendar.tabPolls') }}</span>
           <span
             v-if="openPollsCount > 0"
             class="font-mono px-1.5 rounded-full text-[10px]"
@@ -38,15 +38,15 @@
       <div class="flex flex-wrap items-center gap-2 shrink-0">
         <button type="button" class="tb-btn-ghost text-xs sm:text-[13px]" @click="openSubscribeModal">
           <Rss class="w-3.5 h-3.5" />
-          <span>订阅日历 (.ics)</span>
+          <span>{{ t('calendar.subscribeIcs') }}</span>
         </button>
         <button type="button" class="tb-btn-ghost text-xs sm:text-[13px]" @click="openCreatePoll">
           <Plus class="w-3.5 h-3.5" />
-          <span>发起约会投票</span>
+          <span>{{ t('calendar.newPoll') }}</span>
         </button>
         <button type="button" class="tb-btn-primary text-xs sm:text-[13px]" @click="openCreateEvent(selectedDate)">
           <Plus class="w-3.5 h-3.5" />
-          <span>新建日程</span>
+          <span>{{ t('calendar.newEvent') }}</span>
         </button>
       </div>
     </div>
@@ -60,29 +60,29 @@
             <button
               type="button"
               class="tb-btn-ghost !px-2.5 !py-1.5 text-xs"
-              aria-label="上个月"
+              :aria-label="t('calendar.prevMonthAria')"
               @click="shiftMonth(-1)"
             >
               <ChevronLeft class="w-3.5 h-3.5" />
-              <span class="hidden sm:inline">上月</span>
+              <span class="hidden sm:inline">{{ t('calendar.prevMonth') }}</span>
             </button>
             <button
               type="button"
               class="tb-btn-ghost !px-3 !py-1.5 text-xs"
               @click="jumpToday"
-            >今天</button>
+            >{{ t('common.today') }}</button>
             <button
               type="button"
               class="tb-btn-ghost !px-2.5 !py-1.5 text-xs"
-              aria-label="下个月"
+              :aria-label="t('calendar.nextMonthAria')"
               @click="shiftMonth(1)"
             >
-              <span class="hidden sm:inline">下月</span>
+              <span class="hidden sm:inline">{{ t('calendar.nextMonth') }}</span>
               <ChevronRight class="w-3.5 h-3.5" />
             </button>
           </div>
           <h2 class="text-[15px] sm:text-base font-semibold tracking-tight pl-1 sm:pl-2 tabular-nums">
-            {{ currentYear }} 年 {{ currentMonth + 1 }} 月
+            {{ monthHeaderLabel }}
           </h2>
         </div>
 
@@ -109,7 +109,7 @@
 
       <!-- Loading State -->
       <div v-if="calendarLoading && !calendarLoaded" class="tb-card py-16 text-center text-[13px]" style="color: var(--tb-text-muted);">
-        正在加载团队日历…
+        {{ t('calendar.loadingCalendar') }}
       </div>
 
       <!-- Responsive Calendar Grid + Selected Day Agenda -->
@@ -118,7 +118,7 @@
         <div class="xl:col-span-8 tb-card overflow-hidden">
           <!-- Weekday Header (Mon - Sun) -->
           <div class="grid grid-cols-7 border-b text-center text-[11px] sm:text-xs font-medium py-2.5" style="background: var(--tb-subtle); border-color: var(--tb-border); color: var(--tb-text-muted);">
-            <div v-for="w in WEEKDAYS" :key="w">周{{ w }}</div>
+            <div v-for="wKey in WEEKDAY_KEYS" :key="wKey">{{ t(`calendar.weekdaysShort.${wKey}`) }}</div>
           </div>
 
           <!-- Day Cells -->
@@ -148,7 +148,7 @@
                   type="button"
                   class="opacity-0 group-hover:opacity-100 focus:opacity-100 p-0.5 rounded hover:bg-[var(--tb-hover)] transition-opacity cursor-pointer hidden sm:inline-flex"
                   style="color: var(--tb-text-muted);"
-                  :title="`在 ${cell.dateKey} 新建日程`"
+                  :title="t('calendar.addEventOnDateAria', { date: cell.dateKey })"
                   @click.stop="openCreateEvent(cell.dateKey)"
                 >
                   <Plus class="w-3.5 h-3.5" />
@@ -174,7 +174,7 @@
                   class="px-1 text-[10px] font-mono font-medium"
                   style="color: var(--tb-text-muted);"
                 >
-                  +{{ cell.items.length - 3 }} 项
+                  {{ t('calendar.moreItems', { count: cell.items.length - 3 }) }}
                 </div>
               </div>
 
@@ -203,7 +203,7 @@
                   v-if="selectedDate === todayKey"
                   class="text-[10px] font-medium px-2 py-0.5 rounded-full"
                   style="background: var(--tb-accent-soft); color: var(--tb-accent-text);"
-                >今天</span>
+                >{{ t('common.today') }}</span>
               </h3>
             </div>
             <button
@@ -212,7 +212,7 @@
               @click="openCreateEvent(selectedDate)"
             >
               <Plus class="w-3.5 h-3.5" />
-              <span>加日程</span>
+              <span>{{ t('calendar.addEventShort') }}</span>
             </button>
           </div>
 
@@ -220,13 +220,13 @@
             <div class="w-10 h-10 rounded-xl mx-auto flex items-center justify-center" style="background: var(--tb-subtle); color: var(--tb-text-muted);">
               <CalendarDays class="w-5 h-5" />
             </div>
-            <div class="text-xs" style="color: var(--tb-text-muted);">当日暂无日程、任务截止或请假记录</div>
+            <div class="text-xs" style="color: var(--tb-text-muted);">{{ t('calendar.noAgendaItems') }}</div>
             <button
               type="button"
               class="tb-btn-ghost !py-1.5 !px-3 text-xs"
               @click="openCreateEvent(selectedDate)"
             >
-              <Plus class="w-3.5 h-3.5" />在此日新建日程
+              <Plus class="w-3.5 h-3.5" />{{ t('calendar.createEventHere') }}
             </button>
           </div>
 
@@ -276,11 +276,11 @@
             {{ f.label }}
           </button>
         </div>
-        <span class="text-xs" style="color: var(--tb-text-muted);">点击时间段即可标记或取消「我有空」</span>
+        <span class="text-xs" style="color: var(--tb-text-muted);">{{ t('calendar.polls.hintClickToggle') }}</span>
       </div>
 
       <div v-if="pollsLoading && !pollsLoaded" class="tb-card py-14 text-center text-[13px]" style="color: var(--tb-text-muted);">
-        正在加载会议时间投票…
+        {{ t('calendar.polls.loading') }}
       </div>
 
       <div v-else-if="filteredPolls.length === 0" class="tb-card py-14 px-4 text-center space-y-3">
@@ -288,11 +288,11 @@
           <Vote class="w-6 h-6" />
         </div>
         <div class="space-y-1">
-          <div class="text-sm font-medium">暂无开会时间投票</div>
-          <p class="text-xs" style="color: var(--tb-text-muted);">发起一个轻量投票，收集团队成员的空闲时间并一键定档。</p>
+          <div class="text-sm font-medium">{{ t('calendar.polls.emptyTitle') }}</div>
+          <p class="text-xs" style="color: var(--tb-text-muted);">{{ t('calendar.polls.emptyDesc') }}</p>
         </div>
         <button type="button" class="tb-btn-primary text-xs" @click="openCreatePoll">
-          <Plus class="w-3.5 h-3.5" />发起约会投票
+          <Plus class="w-3.5 h-3.5" />{{ t('calendar.newPoll') }}
         </button>
       </div>
 
@@ -317,9 +317,9 @@
                     <MapPin class="w-3.5 h-3.5 shrink-0" />{{ poll.location }}
                   </span>
                   <span class="inline-flex items-center gap-1">
-                    <Users class="w-3.5 h-3.5 shrink-0" />{{ pollVoterCount(poll) }} 人已参与
+                    <Users class="w-3.5 h-3.5 shrink-0" />{{ t('calendar.polls.votersCount', { count: pollVoterCount(poll) }) }}
                   </span>
-                  <span>发起人：{{ poll.creator_name || '成员' }}</span>
+                  <span>{{ t('calendar.polls.creatorLabel', { name: poll.creator_name || t('common.member') }) }}</span>
                 </div>
               </div>
 
@@ -328,7 +328,7 @@
                 type="button"
                 class="p-1.5 rounded-lg cursor-pointer transition-colors hover:bg-[var(--tb-danger-soft)] shrink-0"
                 style="color: var(--tb-text-muted);"
-                title="删除投票"
+                :title="t('calendar.polls.deletePollTitle')"
                 @click="deletePoll(poll)"
               >
                 <Trash2 class="w-4 h-4" />
@@ -383,18 +383,18 @@
                         class="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full"
                         style="background: var(--tb-success-soft); color: var(--tb-success);"
                       >
-                        <Check class="w-3 h-3" />已定档
+                        <Check class="w-3 h-3" />{{ t('calendar.polls.scheduledBadge') }}
                       </span>
                       <span
                         v-else-if="isBestSlot(poll, slot)"
                         class="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full"
                         style="background: var(--tb-success-soft); color: var(--tb-success);"
                       >
-                        <Sparkles class="w-3 h-3" />最佳时段
+                        <Sparkles class="w-3 h-3" />{{ t('calendar.polls.bestSlot') }}
                       </span>
 
                       <span class="text-xs font-mono font-medium tabular-nums px-1.5" style="color: var(--tb-text-secondary);">
-                        {{ slotVoters(poll, slot.id).length }} 票
+                        {{ t('calendar.polls.voteCount', { count: slotVoters(poll, slot.id).length }) }}
                       </span>
 
                       <button
@@ -405,7 +405,7 @@
                         :disabled="finalizingSlotId === slot.id"
                         @click.stop="finalizePoll(poll, slot.id)"
                       >
-                        {{ finalizingSlotId === slot.id ? '定档中…' : '定档此时间' }}
+                        {{ finalizingSlotId === slot.id ? t('calendar.polls.finalizingBtn') : t('calendar.polls.finalizeBtn') }}
                       </button>
                     </div>
                   </div>
@@ -429,8 +429,8 @@
           </div>
 
           <div v-if="poll.status === 'open'" class="pt-2 border-t flex items-center justify-between text-[11px]" style="border-color: var(--tb-border); color: var(--tb-text-muted);">
-            <span>点击时段切换你的空闲状态，自动保存</span>
-            <span v-if="votingPollId === poll.id">保存中…</span>
+            <span>{{ t('calendar.polls.autoSaveHint') }}</span>
+            <span v-if="votingPollId === poll.id">{{ t('common.saving') }}</span>
           </div>
         </article>
       </div>
@@ -439,8 +439,8 @@
     <!-- ==================== EVENT SLIDE DRAWER ==================== -->
     <SlideDrawer
       :open="eventDrawerOpen"
-      :subtitle="editingEventId ? (canEditActiveEvent ? '编辑日程' : '日程详情') : '团队日历'"
-      :title="editingEventId ? (eventForm.title || '日程详情') : '新建团队日程'"
+      :subtitle="editingEventId ? (canEditActiveEvent ? t('calendar.eventDrawer.editSubtitle') : t('calendar.eventDrawer.detailSubtitle')) : t('calendar.eventDrawer.newSubtitle')"
+      :title="editingEventId ? (eventForm.title || t('calendar.eventDrawer.detailSubtitle')) : t('calendar.eventDrawer.newTitle')"
       @close="eventDrawerOpen = false"
     >
       <form id="tb-event-form" class="space-y-4" @submit.prevent="submitEvent">
@@ -449,18 +449,18 @@
           class="text-xs px-3 py-2 rounded-lg border"
           style="background: var(--tb-subtle); border-color: var(--tb-border); color: var(--tb-text-muted);"
         >
-          仅日程创建人或管理员可修改或删除此日程。
+          {{ t('calendar.eventDrawer.readOnlyHint') }}
         </div>
 
         <div class="space-y-1">
           <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">
-            日程标题 <span style="color: var(--tb-danger);">*</span>
+            {{ t('calendar.eventDrawer.titleLabel') }} <span style="color: var(--tb-danger);">*</span>
           </label>
           <input
             v-model="eventForm.title"
             type="text"
             class="tb-input"
-            placeholder="例如：周例会 / 版本发布评审"
+            :placeholder="t('calendar.eventDrawer.titlePlaceholder')"
             :disabled="!canEditActiveEvent"
             required
           />
@@ -468,18 +468,18 @@
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div class="space-y-1">
-            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">日程类型</label>
+            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('calendar.eventDrawer.typeLabel') }}</label>
             <select v-model="eventForm.event_type" class="tb-input" :disabled="!canEditActiveEvent">
-              <option value="meeting">团队会议</option>
-              <option value="milestone">项目里程碑</option>
-              <option value="leave">请假 / 调休</option>
-              <option value="other">其他日程</option>
+              <option value="meeting">{{ t('calendar.eventDrawer.typeMeeting') }}</option>
+              <option value="milestone">{{ t('calendar.eventDrawer.typeMilestone') }}</option>
+              <option value="leave">{{ t('calendar.eventDrawer.typeLeave') }}</option>
+              <option value="other">{{ t('calendar.eventDrawer.typeOther') }}</option>
             </select>
           </div>
           <div class="space-y-1">
-            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">所属空间</label>
+            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('calendar.eventDrawer.spaceLabel') }}</label>
             <select v-model.number="eventForm.project_id" class="tb-input" :disabled="!canEditActiveEvent">
-              <option :value="0">全部空间（全局）</option>
+              <option :value="0">{{ t('calendar.eventDrawer.globalSpace') }}</option>
               <option v-for="p in visibleProjects" :key="p.id" :value="p.id">{{ p.name }}</option>
             </select>
           </div>
@@ -492,53 +492,53 @@
             class="rounded accent-[var(--tb-accent)]"
             :disabled="!canEditActiveEvent"
           />
-          <span>全天日程</span>
+          <span>{{ t('calendar.eventDrawer.allDayLabel') }}</span>
         </label>
 
         <div class="grid grid-cols-2 gap-3">
           <div class="space-y-1">
-            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">开始日期</label>
+            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('calendar.eventDrawer.startDate') }}</label>
             <input v-model="eventForm.start_date" type="date" class="tb-input" :disabled="!canEditActiveEvent" required />
           </div>
           <div v-if="!eventForm.all_day" class="space-y-1">
-            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">开始时间</label>
+            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('calendar.eventDrawer.startTime') }}</label>
             <input v-model="eventForm.start_hm" type="time" class="tb-input" :disabled="!canEditActiveEvent" required />
           </div>
           <div v-else class="space-y-1">
-            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">结束日期</label>
+            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('calendar.eventDrawer.endDate') }}</label>
             <input v-model="eventForm.end_date" type="date" class="tb-input" :disabled="!canEditActiveEvent" required />
           </div>
         </div>
 
         <div v-if="!eventForm.all_day" class="grid grid-cols-2 gap-3">
           <div class="space-y-1">
-            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">结束日期</label>
+            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('calendar.eventDrawer.endDate') }}</label>
             <input v-model="eventForm.end_date" type="date" class="tb-input" :disabled="!canEditActiveEvent" required />
           </div>
           <div class="space-y-1">
-            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">结束时间</label>
+            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('calendar.eventDrawer.endTime') }}</label>
             <input v-model="eventForm.end_hm" type="time" class="tb-input" :disabled="!canEditActiveEvent" required />
           </div>
         </div>
 
         <div class="space-y-1">
-          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">地点 / 会议链接</label>
+          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('calendar.eventDrawer.locationLabel') }}</label>
           <input
             v-model="eventForm.location"
             type="text"
             class="tb-input"
-            placeholder="例如：3F 会议室 / 腾讯会议链接"
+            :placeholder="t('calendar.eventDrawer.locationPlaceholder')"
             :disabled="!canEditActiveEvent"
           />
         </div>
 
         <div class="space-y-1">
-          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">日程说明</label>
+          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('calendar.eventDrawer.descLabel') }}</label>
           <textarea
             v-model="eventForm.description"
             rows="3"
             class="tb-input resize-none"
-            placeholder="会议议程、参会说明或备注…"
+            :placeholder="t('calendar.eventDrawer.descPlaceholder')"
             :disabled="!canEditActiveEvent"
           />
         </div>
@@ -548,7 +548,7 @@
           class="text-[11px] pt-2 border-t flex items-center justify-between"
           style="border-color: var(--tb-border); color: var(--tb-text-muted);"
         >
-          <span>创建人：{{ editingEventObj.creator_name || '成员' }}</span>
+          <span>{{ t('calendar.eventDrawer.creatorMeta', { name: editingEventObj.creator_name || t('common.member') }) }}</span>
           <span v-if="editingEventObj.created_at" class="font-mono">{{ editingEventObj.created_at.slice(0, 10) }}</span>
         </div>
 
@@ -568,7 +568,7 @@
                 :disabled="eventSaving"
                 @click="confirmDeleteEvent = true"
               >
-                <Trash2 class="w-3.5 h-3.5" />删除
+                <Trash2 class="w-3.5 h-3.5" />{{ t('common.delete') }}
               </button>
               <button
                 v-else
@@ -577,13 +577,13 @@
                 :disabled="eventSaving"
                 @click="removeEvent"
               >
-                确认删除此日程
+                {{ t('calendar.eventDrawer.confirmDeleteEvent') }}
               </button>
             </template>
           </div>
           <div class="flex items-center gap-2">
             <button type="button" class="tb-btn-ghost text-xs" @click="eventDrawerOpen = false">
-              {{ canEditActiveEvent ? '取消' : '关闭' }}
+              {{ canEditActiveEvent ? t('common.cancel') : t('common.close') }}
             </button>
             <button
               v-if="canEditActiveEvent"
@@ -592,7 +592,7 @@
               class="tb-btn-primary text-xs"
               :disabled="eventSaving"
             >
-              {{ eventSaving ? '保存中…' : (editingEventId ? '保存修改' : '创建日程') }}
+              {{ eventSaving ? t('common.saving') : (editingEventId ? t('calendar.eventDrawer.saveChanges') : t('calendar.eventDrawer.createEvent')) }}
             </button>
           </div>
         </div>
@@ -602,50 +602,50 @@
     <!-- ==================== CREATE POLL SLIDE DRAWER ==================== -->
     <SlideDrawer
       :open="pollDrawerOpen"
-      subtitle="开会时间投票"
-      title="发起约会投票"
+      :subtitle="t('calendar.pollDrawer.subtitle')"
+      :title="t('calendar.pollDrawer.title')"
       @close="pollDrawerOpen = false"
     >
       <form id="tb-poll-form" class="space-y-4" @submit.prevent="submitPoll">
         <div class="space-y-1">
           <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">
-            会议主题 <span style="color: var(--tb-danger);">*</span>
+            {{ t('calendar.pollDrawer.topicLabel') }} <span style="color: var(--tb-danger);">*</span>
           </label>
           <input
             v-model="pollForm.title"
             type="text"
             class="tb-input"
-            placeholder="例如：Q1 需求对齐会"
+            :placeholder="t('calendar.pollDrawer.topicPlaceholder')"
             required
           />
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div class="space-y-1">
-            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">地点 / 会议形式</label>
+            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('calendar.pollDrawer.locationLabel') }}</label>
             <input
               v-model="pollForm.location"
               type="text"
               class="tb-input"
-              placeholder="会议室或线上链接"
+              :placeholder="t('calendar.pollDrawer.locationPlaceholder')"
             />
           </div>
           <div class="space-y-1">
-            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">所属空间</label>
+            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('calendar.pollDrawer.spaceLabel') }}</label>
             <select v-model.number="pollForm.project_id" class="tb-input">
-              <option :value="0">全部空间（全局）</option>
+              <option :value="0">{{ t('calendar.pollDrawer.globalSpace') }}</option>
               <option v-for="p in visibleProjects" :key="p.id" :value="p.id">{{ p.name }}</option>
             </select>
           </div>
         </div>
 
         <div class="space-y-1">
-          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">会议议程 / 说明</label>
+          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('calendar.pollDrawer.descLabel') }}</label>
           <textarea
             v-model="pollForm.description"
             rows="2"
             class="tb-input resize-none"
-            placeholder="补充会议背景或前置准备…"
+            :placeholder="t('calendar.pollDrawer.descPlaceholder')"
           />
         </div>
 
@@ -653,7 +653,7 @@
         <div class="space-y-2.5 pt-1">
           <div class="flex items-center justify-between">
             <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">
-              候选时间段 <span style="color: var(--tb-danger);">*</span>
+              {{ t('calendar.pollDrawer.slotsLabel') }} <span style="color: var(--tb-danger);">*</span>
             </label>
             <button
               type="button"
@@ -661,7 +661,7 @@
               style="color: var(--tb-accent-text);"
               @click="addPollSlot"
             >
-              <Plus class="w-3.5 h-3.5" />添加候选时段
+              <Plus class="w-3.5 h-3.5" />{{ t('calendar.pollDrawer.addSlot') }}
             </button>
           </div>
 
@@ -674,14 +674,14 @@
             >
               <div class="flex items-center justify-between gap-2">
                 <span class="text-[11px] font-mono font-medium" style="color: var(--tb-text-muted);">
-                  候选时段 #{{ idx + 1 }}
+                  {{ t('calendar.pollDrawer.slotItemTitle', { index: idx + 1 }) }}
                 </span>
                 <button
                   v-if="pollForm.slots.length > 1"
                   type="button"
                   class="p-1 rounded hover:bg-[var(--tb-danger-soft)] cursor-pointer"
                   style="color: var(--tb-text-muted);"
-                  title="移除此时段"
+                  :title="t('calendar.pollDrawer.removeSlotTitle')"
                   @click="removePollSlot(idx)"
                 >
                   <Trash2 class="w-3.5 h-3.5" />
@@ -696,7 +696,7 @@
                 v-model="slot.label"
                 type="text"
                 class="tb-input !py-1.5 text-xs"
-                placeholder="可选时段备注（留空自动生成，如 周二上午）"
+                :placeholder="t('calendar.pollDrawer.slotNotePlaceholder')"
               />
             </div>
           </div>
@@ -708,14 +708,14 @@
       </form>
 
       <template #footer>
-        <button type="button" class="tb-btn-ghost text-xs" @click="pollDrawerOpen = false">取消</button>
+        <button type="button" class="tb-btn-ghost text-xs" @click="pollDrawerOpen = false">{{ t('common.cancel') }}</button>
         <button
           type="submit"
           form="tb-poll-form"
           class="tb-btn-primary text-xs"
           :disabled="pollSaving"
         >
-          {{ pollSaving ? '创建中…' : '发布投票' }}
+          {{ pollSaving ? t('calendar.pollDrawer.creating') : t('calendar.pollDrawer.publishPoll') }}
         </button>
       </template>
     </SlideDrawer>
@@ -733,7 +733,7 @@
             style="background: var(--tb-surface-elevated); border-color: var(--tb-border-strong); color: var(--tb-text);"
             role="dialog"
             aria-modal="true"
-            aria-label="订阅团队日历 (.ics)"
+            :aria-label="t('calendar.icsModal.title')"
           >
             <!-- Modal Header -->
             <div class="flex items-center justify-between gap-3 px-5 sm:px-6 py-4 border-b shrink-0" style="border-color: var(--tb-border);">
@@ -742,15 +742,15 @@
                   <Rss class="w-4 h-4" />
                 </div>
                 <div class="min-w-0">
-                  <h2 class="text-[15px] font-semibold truncate">订阅团队日历 (.ics)</h2>
-                  <p class="text-xs truncate" style="color: var(--tb-text-muted);">同步团队日程、任务截止与请假安排到系统日历</p>
+                  <h2 class="text-[15px] font-semibold truncate">{{ t('calendar.icsModal.title') }}</h2>
+                  <p class="text-xs truncate" style="color: var(--tb-text-muted);">{{ t('calendar.icsModal.subtitle') }}</p>
                 </div>
               </div>
               <button
                 type="button"
                 class="p-2 rounded-lg cursor-pointer transition-colors hover:bg-[var(--tb-subtle)] shrink-0"
                 style="color: var(--tb-text-muted);"
-                aria-label="关闭订阅弹窗"
+                :aria-label="t('calendar.icsModal.closeAria')"
                 @click="icsOpen = false"
               >
                 <X class="w-4 h-4" />
@@ -760,7 +760,7 @@
             <!-- Modal Body -->
             <div class="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
               <div v-if="icsLoading" class="py-8 text-center text-xs" style="color: var(--tb-text-muted);">
-                正在获取专属订阅链接…
+                {{ t('calendar.icsModal.loading') }}
               </div>
               <div
                 v-else-if="icsErr"
@@ -768,11 +768,11 @@
                 style="background: var(--tb-danger-soft); border-color: var(--tb-danger); color: var(--tb-danger);"
               >
                 <span>{{ icsErr }}</span>
-                <button type="button" class="underline cursor-pointer shrink-0" @click="loadFeedUrl">重试</button>
+                <button type="button" class="underline cursor-pointer shrink-0" @click="loadFeedUrl">{{ t('common.retry') }}</button>
               </div>
               <template v-else>
                 <div class="space-y-1.5">
-                  <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">个人专属订阅地址（请勿泄露给外部人员）</label>
+                  <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('calendar.icsModal.urlLabel') }}</label>
                   <div class="flex items-center gap-2">
                     <input
                       ref="icsInputRef"
@@ -790,30 +790,30 @@
                     >
                       <Check v-if="icsCopied" class="w-3.5 h-3.5" />
                       <Copy v-else class="w-3.5 h-3.5" />
-                      <span>{{ icsCopied ? '已复制' : '复制订阅链接' }}</span>
+                      <span>{{ icsCopied ? t('common.copied') : t('calendar.icsModal.copyBtn') }}</span>
                     </button>
                   </div>
                 </div>
 
                 <!-- Client Setup Guide -->
                 <div class="rounded-xl border p-4 space-y-2.5 text-xs" style="background: var(--tb-bg); border-color: var(--tb-border);">
-                  <div class="font-semibold" style="color: var(--tb-text);">客户端订阅指南</div>
+                  <div class="font-semibold" style="color: var(--tb-text);">{{ t('calendar.icsModal.guideTitle') }}</div>
                   <div class="space-y-2" style="color: var(--tb-text-secondary);">
                     <div>
-                      <span class="font-medium" style="color: var(--tb-text);">iOS / iPadOS：</span>
-                      打开「设置 → 日历 → 账户 → 添加账户 → 其他 → 添加已订阅的日历」，粘贴上方链接。
+                      <span class="font-medium" style="color: var(--tb-text);">{{ t('calendar.icsModal.iosLabel') }}</span>
+                      {{ t('calendar.icsModal.iosDesc') }}
                     </div>
                     <div>
-                      <span class="font-medium" style="color: var(--tb-text);">macOS 日历：</span>
-                      菜单栏点击「文件 → 新建日历订阅」，粘贴上方链接并选择自动刷新频率。
+                      <span class="font-medium" style="color: var(--tb-text);">{{ t('calendar.icsModal.macLabel') }}</span>
+                      {{ t('calendar.icsModal.macDesc') }}
                     </div>
                     <div>
-                      <span class="font-medium" style="color: var(--tb-text);">Android / Google 日历：</span>
-                      在网页端 Google Calendar 左侧「其他日历 + → 通过网址添加」，粘贴链接后手机端自动同步。
+                      <span class="font-medium" style="color: var(--tb-text);">{{ t('calendar.icsModal.androidLabel') }}</span>
+                      {{ t('calendar.icsModal.androidDesc') }}
                     </div>
                     <div>
-                      <span class="font-medium" style="color: var(--tb-text);">Outlook：</span>
-                      进入日历视图「添加日历 → 从 Web 订阅」，粘贴上方链接并命名保存。
+                      <span class="font-medium" style="color: var(--tb-text);">{{ t('calendar.icsModal.outlookLabel') }}</span>
+                      {{ t('calendar.icsModal.outlookDesc') }}
                     </div>
                   </div>
                 </div>
@@ -829,6 +829,7 @@
 <script setup>
 import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import {
   CalendarDays, Vote, Rss, Plus, ChevronLeft, ChevronRight,
   MapPin, Users, Check, Sparkles, Trash2, Copy, X,
@@ -839,9 +840,10 @@ import { useAuth } from '../stores/auth'
 import { useProjects } from '../stores/projects'
 import { useRealtime } from '../stores/realtime'
 
-const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日']
+const WEEKDAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
 
 const router = useRouter()
+const { t, locale } = useI18n()
 const { user, showToast } = useAuth()
 const { visibleProjects, activeProjectId } = useProjects()
 const { onEvent } = useRealtime()
@@ -905,11 +907,11 @@ const layers = reactive({
   leaves: true,
 })
 
-const layerOptions = [
-  { key: 'tasks', label: '任务截止', color: 'var(--tb-info)', soft: 'var(--tb-info-soft)' },
-  { key: 'events', label: '团队日程', color: 'var(--tb-accent)', soft: 'var(--tb-accent-soft)' },
-  { key: 'leaves', label: '请假审批', color: 'var(--tb-warning)', soft: 'var(--tb-warning-soft)' },
-]
+const layerOptions = computed(() => [
+  { key: 'tasks', label: t('calendar.layers.tasks'), color: 'var(--tb-info)', soft: 'var(--tb-info-soft)' },
+  { key: 'events', label: t('calendar.layers.events'), color: 'var(--tb-accent)', soft: 'var(--tb-accent-soft)' },
+  { key: 'leaves', label: t('calendar.layers.leaves'), color: 'var(--tb-warning)', soft: 'var(--tb-warning-soft)' },
+])
 
 // Calendar data
 const events = ref([])
@@ -928,7 +930,7 @@ async function loadCalendar() {
     leaves.value = Array.isArray(data?.leaves) ? data.leaves : []
     calendarLoaded.value = true
   } catch (err) {
-    showToast(err.message || '加载日历失败', 'error')
+    showToast(err.message || t('calendar.loadCalendarFailed'), 'error')
   } finally {
     calendarLoading.value = false
   }
@@ -950,7 +952,7 @@ const itemsByDate = computed(() => {
       const timePrefix = ev.all_day ? '' : extractTimeHm(ev.start_time, '')
       const metaParts = []
       if (ev.location) metaParts.push(ev.location)
-      if (ev.creator_name) metaParts.push(`发起人：${ev.creator_name}`)
+      if (ev.creator_name) metaParts.push(t('calendar.creatorPrefix', { name: ev.creator_name }))
       const item = {
         uid: `ev-${ev.id}`,
         kind: 'event',
@@ -967,19 +969,27 @@ const itemsByDate = computed(() => {
   }
 
   if (layers.tasks) {
-    for (const t of tasks.value) {
-      const dueKey = extractDateKey(t.due_date)
+    for (const task of tasks.value) {
+      const dueKey = extractDateKey(task.due_date)
       if (!dueKey) continue
       const metaParts = []
-      if (t.assignee) metaParts.push(`负责人：${t.assignee}`)
-      if (t.status) metaParts.push(t.status === 'done' ? '已完成' : t.status === 'doing' ? '进行中' : '待处理')
+      if (task.assignee) metaParts.push(t('calendar.assigneePrefix', { name: task.assignee }))
+      if (task.status) {
+        metaParts.push(
+          task.status === 'done'
+            ? t('calendar.taskStatusDone')
+            : task.status === 'doing'
+              ? t('calendar.taskStatusDoing')
+              : t('calendar.taskStatusTodo'),
+        )
+      }
       push(dueKey, {
-        uid: `task-${t.id}`,
+        uid: `task-${task.id}`,
         kind: 'task',
-        title: t.title,
-        shortLabel: `TB-${t.id} ${t.title}`,
+        title: task.title,
+        shortLabel: `TB-${task.id} ${task.title}`,
         meta: metaParts.join(' · '),
-        raw: t,
+        raw: task,
       })
     }
   }
@@ -988,13 +998,13 @@ const itemsByDate = computed(() => {
     for (const lv of leaves.value) {
       const startKey = extractDateKey(lv.start_date)
       const endKey = extractDateKey(lv.end_date) || startKey
-      const applicant = lv.applicant_name || '成员'
+      const applicant = lv.applicant_name || t('common.member')
       const item = {
         uid: `leave-${lv.id}`,
         kind: 'leave',
-        title: lv.title ? `${applicant} · ${lv.title}` : `${applicant} 请假`,
-        shortLabel: `${applicant} 请假`,
-        meta: startKey === endKey ? startKey : `${startKey} 至 ${endKey}`,
+        title: lv.title ? `${applicant} · ${lv.title}` : t('calendar.leaveFallback', { name: applicant }),
+        shortLabel: t('calendar.leaveFallback', { name: applicant }),
+        meta: startKey === endKey ? startKey : t('calendar.dateRange', { start: startKey, end: endKey }),
         raw: lv,
       }
       for (const dKey of expandDateRange(startKey, endKey)) {
@@ -1013,7 +1023,6 @@ const calendarCells = computed(() => {
   const firstOfMonth = new Date(year, month, 1)
   const lastOfMonth = new Date(year, month + 1, 0)
 
-  // Convert JS getDay() (0=Sun..6=Sat) to Mon=0..Sun=6
   const startOffset = (firstOfMonth.getDay() + 6) % 7
   const gridStart = new Date(year, month, 1 - startOffset)
 
@@ -1036,17 +1045,31 @@ const calendarCells = computed(() => {
   return cells
 })
 
+const monthHeaderLabel = computed(() => {
+  if (locale.value === 'en-US') {
+    const monthName = new Intl.DateTimeFormat('en-US', { month: 'long' }).format(
+      new Date(currentYear.value, currentMonth.value, 1),
+    )
+    return t('calendar.monthTitle', { year: currentYear.value, month: monthName })
+  }
+  return t('calendar.monthTitle', { year: currentYear.value, month: currentMonth.value + 1 })
+})
+
 const selectedDayItems = computed(() => itemsByDate.value.get(selectedDate.value) || [])
 
 const selectedDateLabel = computed(() => {
   const d = parseDateKey(selectedDate.value)
-  return `${d.getFullYear()} 年 ${d.getMonth() + 1} 月 ${d.getDate()} 日`
+  if (locale.value === 'en-US') {
+    const monthShort = new Intl.DateTimeFormat('en-US', { month: 'short' }).format(d)
+    return t('calendar.dateLabel', { year: d.getFullYear(), month: monthShort, day: d.getDate() })
+  }
+  return t('calendar.dateLabel', { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() })
 })
 
 const selectedDateWeekday = computed(() => {
   const d = parseDateKey(selectedDate.value)
   const idx = (d.getDay() + 6) % 7
-  return `星期${WEEKDAYS[idx]}`
+  return t(`calendar.weekdaysFull.${WEEKDAY_KEYS[idx]}`)
 })
 
 function shiftMonth(delta) {
@@ -1095,27 +1118,27 @@ function itemChipStyle(item) {
 }
 
 function itemKindLabel(item) {
-  if (item.kind === 'task') return '任务截止'
-  if (item.kind === 'leave') return '请假审批'
-  if (item.eventType === 'meeting') return '团队会议'
-  if (item.eventType === 'milestone') return '里程碑'
-  if (item.eventType === 'leave') return '请假'
-  return '日程'
+  if (item.kind === 'task') return t('calendar.kindTask')
+  if (item.kind === 'leave') return t('calendar.kindLeave')
+  if (item.eventType === 'meeting') return t('calendar.kindMeeting')
+  if (item.eventType === 'milestone') return t('calendar.kindMilestone')
+  if (item.eventType === 'leave') return t('calendar.kindEventLeave')
+  return t('calendar.kindOther')
 }
 
 function itemTimeLabel(item) {
-  if (item.kind === 'task') return '截止日'
-  if (item.kind === 'leave') return '全天'
+  if (item.kind === 'task') return t('calendar.dueDay')
+  if (item.kind === 'leave') return t('calendar.allDay')
   const ev = item.raw
-  if (ev.all_day) return '全天'
+  if (ev.all_day) return t('calendar.allDay')
   const s = extractTimeHm(ev.start_time, '')
   const e = extractTimeHm(ev.end_time, '')
   if (s && e) return `${s} - ${e}`
-  return s || '全天'
+  return s || t('calendar.allDay')
 }
 
 function itemTooltip(item) {
-  return `${itemKindLabel(item)}：${item.title}${item.meta ? ` (${item.meta})` : ''}`
+  return `${itemKindLabel(item)}: ${item.title}${item.meta ? ` (${item.meta})` : ''}`
 }
 
 function onClickDayCell(cell) {
@@ -1141,7 +1164,7 @@ function onClickCalendarItem(item, dateKey) {
     return
   }
   if (item.kind === 'leave') {
-    showToast(`${item.title}（${item.meta || '已批准'}）`, 'info')
+    showToast(`${item.title} (${item.meta || t('calendar.approvedFallback')})`, 'info')
   }
 }
 
@@ -1216,13 +1239,13 @@ function openEditEvent(ev) {
 async function submitEvent() {
   eventFormErr.value = ''
   if (!eventForm.title.trim()) {
-    eventFormErr.value = '请填写日程标题'
+    eventFormErr.value = t('calendar.eventDrawer.errTitleRequired')
     return
   }
   const sDate = eventForm.start_date
   const eDate = eventForm.end_date || sDate
   if (eDate < sDate) {
-    eventFormErr.value = '结束日期不能早于开始日期'
+    eventFormErr.value = t('calendar.eventDrawer.errEndDateBeforeStart')
     return
   }
   const startTime = eventForm.all_day
@@ -1233,7 +1256,7 @@ async function submitEvent() {
     : `${eDate}T${eventForm.end_hm || '10:00'}:00`
 
   if (!eventForm.all_day && endTime <= startTime) {
-    eventFormErr.value = '结束时间必须晚于开始时间'
+    eventFormErr.value = t('calendar.eventDrawer.errEndTimeBeforeStart')
     return
   }
 
@@ -1252,15 +1275,15 @@ async function submitEvent() {
   try {
     if (editingEventId.value) {
       await apiFetch(`/calendar/events/${editingEventId.value}`, { method: 'PUT', body: payload })
-      showToast('日程已更新', 'success')
+      showToast(t('calendar.eventDrawer.updatedToast'), 'success')
     } else {
       await apiFetch('/calendar/events', { method: 'POST', body: payload })
-      showToast('日程已创建', 'success')
+      showToast(t('calendar.eventDrawer.createdToast'), 'success')
     }
     eventDrawerOpen.value = false
     await loadCalendar()
   } catch (err) {
-    eventFormErr.value = err.message || '保存日程失败'
+    eventFormErr.value = err.message || t('calendar.eventDrawer.saveFailed')
   } finally {
     eventSaving.value = false
   }
@@ -1271,11 +1294,11 @@ async function removeEvent() {
   eventSaving.value = true
   try {
     await apiFetch(`/calendar/events/${editingEventId.value}`, { method: 'DELETE' })
-    showToast('日程已删除', 'success')
+    showToast(t('calendar.eventDrawer.deletedToast'), 'success')
     eventDrawerOpen.value = false
     await loadCalendar()
   } catch (err) {
-    eventFormErr.value = err.message || '删除失败'
+    eventFormErr.value = err.message || t('calendar.eventDrawer.deleteFailed')
   } finally {
     eventSaving.value = false
   }
@@ -1289,11 +1312,11 @@ const pollFilter = ref('all')
 const votingPollId = ref(null)
 const finalizingSlotId = ref(null)
 
-const pollFilters = [
-  { key: 'all', label: '全部投票' },
-  { key: 'open', label: '投票中' },
-  { key: 'scheduled', label: '已定档' },
-]
+const pollFilters = computed(() => [
+  { key: 'all', label: t('calendar.polls.filterAll') },
+  { key: 'open', label: t('calendar.polls.filterOpen') },
+  { key: 'scheduled', label: t('calendar.polls.filterScheduled') },
+])
 
 const openPollsCount = computed(() => polls.value.filter(p => p.status === 'open').length)
 
@@ -1316,7 +1339,7 @@ async function loadPolls() {
     polls.value = Array.isArray(data?.items) ? data.items : []
     pollsLoaded.value = true
   } catch (err) {
-    showToast(err.message || '加载投票列表失败', 'error')
+    showToast(err.message || t('calendar.polls.loadFailed'), 'error')
   } finally {
     pollsLoading.value = false
   }
@@ -1329,9 +1352,9 @@ function canManagePoll(poll) {
 }
 
 function pollStatusLabel(status) {
-  if (status === 'scheduled') return '已定档'
-  if (status === 'closed') return '已结束'
-  return '投票中'
+  if (status === 'scheduled') return t('calendar.polls.statusScheduled')
+  if (status === 'closed') return t('calendar.polls.statusClosed')
+  return t('calendar.polls.statusOpen')
 }
 
 function pollStatusStyle(status) {
@@ -1348,7 +1371,7 @@ function slotVoters(poll, slotId) {
   if (!Array.isArray(poll.votes)) return []
   return poll.votes
     .filter(v => Array.isArray(v.slot_ids) && v.slot_ids.includes(slotId))
-    .map(v => v.user_name || `用户${v.user_id}`)
+    .map(v => v.user_name || `#${v.user_id}`)
 }
 
 function maxSlotVotes(poll) {
@@ -1398,11 +1421,13 @@ function formatSlotRange(slot) {
   const eHm = extractTimeHm(slot.end, '')
   if (!sDate) return `${slot.start} ~ ${slot.end}`
   const [, sm, sd] = sDate.split('-')
+  const startLabel = t('calendar.polls.slotDateFormat', { month: Number(sm), day: Number(sd) })
   if (sDate === eDate || !eDate) {
-    return `${Number(sm)}月${Number(sd)}日 ${sHm}${eHm ? ` - ${eHm}` : ''}`
+    return `${startLabel} ${sHm}${eHm ? ` - ${eHm}` : ''}`
   }
   const [, em, ed] = eDate.split('-')
-  return `${Number(sm)}月${Number(sd)}日 ${sHm} - ${Number(em)}月${Number(ed)}日 ${eHm}`
+  const endLabel = t('calendar.polls.slotDateFormat', { month: Number(em), day: Number(ed) })
+  return `${startLabel} ${sHm} - ${endLabel} ${eHm}`
 }
 
 async function toggleVote(poll, slotId) {
@@ -1414,7 +1439,6 @@ async function toggleVote(poll, slotId) {
     ? prevIds.filter(id => id !== slotId)
     : [...prevIds, slotId]
 
-  // Optimistic update
   const prevVotesSnapshot = JSON.parse(JSON.stringify(poll.votes || []))
   if (currentMine) {
     currentMine.slot_ids = nextIds
@@ -1422,7 +1446,7 @@ async function toggleVote(poll, slotId) {
     if (!Array.isArray(poll.votes)) poll.votes = []
     poll.votes.push({
       user_id: uid,
-      user_name: user.value?.name || '我',
+      user_name: user.value?.name || t('common.member'),
       slot_ids: nextIds,
     })
   }
@@ -1438,7 +1462,7 @@ async function toggleVote(poll, slotId) {
     }
   } catch (err) {
     poll.votes = prevVotesSnapshot
-    showToast(err.message || '投票保存失败', 'error')
+    showToast(err.message || t('calendar.polls.voteSaveFailed'), 'error')
   } finally {
     votingPollId.value = null
   }
@@ -1456,10 +1480,10 @@ async function finalizePoll(poll, slotId) {
     } else {
       await loadPolls()
     }
-    showToast('已定档并同步添加到团队日历', 'success')
+    showToast(t('calendar.polls.finalizedToast'), 'success')
     loadCalendar()
   } catch (err) {
-    showToast(err.message || '定档失败', 'error')
+    showToast(err.message || t('calendar.polls.finalizeFailed'), 'error')
   } finally {
     finalizingSlotId.value = null
   }
@@ -1469,9 +1493,9 @@ async function deletePoll(poll) {
   try {
     await apiFetch(`/calendar/polls/${poll.id}`, { method: 'DELETE' })
     polls.value = polls.value.filter(p => p.id !== poll.id)
-    showToast('投票已删除', 'success')
+    showToast(t('calendar.polls.deletedToast'), 'success')
   } catch (err) {
-    showToast(err.message || '删除投票失败', 'error')
+    showToast(err.message || t('calendar.polls.deleteFailed'), 'error')
   }
 }
 
@@ -1528,11 +1552,11 @@ function removePollSlot(idx) {
 async function submitPoll() {
   pollFormErr.value = ''
   if (!pollForm.title.trim()) {
-    pollFormErr.value = '请填写会议主题'
+    pollFormErr.value = t('calendar.pollDrawer.errTitleRequired')
     return
   }
   if (pollForm.slots.length === 0) {
-    pollFormErr.value = '请至少添加一个候选时段'
+    pollFormErr.value = t('calendar.pollDrawer.errSlotsRequired')
     return
   }
 
@@ -1540,17 +1564,18 @@ async function submitPoll() {
   for (let i = 0; i < pollForm.slots.length; i++) {
     const s = pollForm.slots[i]
     if (!s.date || !s.start_hm || !s.end_hm) {
-      pollFormErr.value = `请完整填写第 ${i + 1} 个候选时段的日期和时间`
+      pollFormErr.value = t('calendar.pollDrawer.errSlotIncomplete', { index: i + 1 })
       return
     }
     if (s.end_hm <= s.start_hm) {
-      pollFormErr.value = `第 ${i + 1} 个候选时段的结束时间必须晚于开始时间`
+      pollFormErr.value = t('calendar.pollDrawer.errSlotTimeOrder', { index: i + 1 })
       return
     }
     const startIso = `${s.date}T${s.start_hm}:00`
     const endIso = `${s.date}T${s.end_hm}:00`
     const [, m, d] = s.date.split('-')
-    const autoLabel = `${Number(m)}月${Number(d)}日 ${s.start_hm} - ${s.end_hm}`
+    const dateLabel = t('calendar.polls.slotDateFormat', { month: Number(m), day: Number(d) })
+    const autoLabel = `${dateLabel} ${s.start_hm} - ${s.end_hm}`
     formattedSlots.push({
       start: startIso,
       end: endIso,
@@ -1577,9 +1602,9 @@ async function submitPoll() {
     }
     pollDrawerOpen.value = false
     activeTab.value = 'polls'
-    showToast('会议时间投票已发布', 'success')
+    showToast(t('calendar.pollDrawer.createdToast'), 'success')
   } catch (err) {
-    pollFormErr.value = err.message || '发布投票失败'
+    pollFormErr.value = err.message || t('calendar.pollDrawer.createFailed')
   } finally {
     pollSaving.value = false
   }
@@ -1600,12 +1625,12 @@ async function loadFeedUrl() {
     const res = await apiFetch('/calendar/feed-url')
     const rawPath = res?.path || ''
     if (!rawPath) {
-      throw new Error('未能获取订阅路径')
+      throw new Error(t('calendar.icsModal.noPathError'))
     }
     const origin = typeof window !== 'undefined' ? window.location.origin : ''
     icsUrl.value = rawPath.startsWith('http') ? rawPath : `${origin}${rawPath}`
   } catch (err) {
-    icsErr.value = err.message || '获取订阅链接失败'
+    icsErr.value = err.message || t('calendar.icsModal.loadFailed')
   } finally {
     icsLoading.value = false
   }
@@ -1622,11 +1647,11 @@ async function copyFeedUrl() {
   try {
     await navigator.clipboard.writeText(icsUrl.value)
     icsCopied.value = true
-    showToast('已复制日历订阅链接', 'success')
+    showToast(t('calendar.icsModal.copiedToast'), 'success')
     setTimeout(() => { icsCopied.value = false }, 2200)
   } catch {
     icsInputRef.value?.select()
-    showToast('请手动复制输入框中的链接', 'info')
+    showToast(t('calendar.icsModal.manualCopyToast'), 'info')
   }
 }
 
@@ -1652,11 +1677,11 @@ onMounted(() => {
   loadAll()
   window.addEventListener('keydown', onKey)
   stopRealtime = onEvent((ev) => {
-    const t = ev?.type || ''
-    if (t.startsWith('calendar.') || t.startsWith('task.') || t.startsWith('flow.')) {
+    const type = ev?.type || ''
+    if (type.startsWith('calendar.') || type.startsWith('task.') || type.startsWith('flow.')) {
       loadCalendar()
     }
-    if (t.startsWith('calendar.poll') || t.startsWith('poll.')) {
+    if (type.startsWith('calendar.poll') || type.startsWith('poll.')) {
       loadPolls()
     }
   })

@@ -3,18 +3,18 @@
     <!-- Hero Greeting Row -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
       <div class="space-y-1">
-        <h2 class="text-xl sm:text-2xl font-semibold tracking-tight">{{ greeting }}，{{ user?.name || '成员' }}</h2>
-        <p class="text-[13.5px]" style="color: var(--tb-text-muted);">{{ todayLabel }} · 掌握团队待办审批与任务进展</p>
+        <h2 class="text-xl sm:text-2xl font-semibold tracking-tight">{{ greetingLine }}</h2>
+        <p class="text-[13.5px]" style="color: var(--tb-text-muted);">{{ todayLabel }} · {{ t('dashboard.subtitleSuffix') }}</p>
       </div>
       <div class="flex flex-wrap items-center gap-2.5">
         <button type="button" class="tb-btn-ghost" @click="exportOpen = true">
-          <Download class="w-4 h-4" />导出周报
+          <Download class="w-4 h-4" />{{ t('dashboard.exportReport') }}
         </button>
         <router-link to="/flows" class="tb-btn-ghost">
-          <GitPullRequestArrow class="w-4 h-4" />发起流程
+          <GitPullRequestArrow class="w-4 h-4" />{{ t('dashboard.launchFlow') }}
         </router-link>
         <router-link to="/tasks?create=1" class="tb-btn-primary">
-          <Plus class="w-4 h-4" />新建任务
+          <Plus class="w-4 h-4" />{{ t('dashboard.newTask') }}
         </router-link>
       </div>
     </div>
@@ -45,7 +45,7 @@
       <div class="tb-card p-5 sm:p-6 flex flex-col gap-4 lg:col-span-7">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2">
-            <h3 class="text-[15px] font-semibold">待我审批</h3>
+            <h3 class="text-[15px] font-semibold">{{ t('dashboard.pendingInboxTitle') }}</h3>
             <span
               v-if="todos.length > 0"
               class="text-[11px] font-mono font-medium px-2 py-0.5 rounded-full"
@@ -53,20 +53,20 @@
             >{{ todos.length }}</span>
           </div>
           <router-link to="/flows" class="text-[13px] font-medium flex items-center gap-1 hover:opacity-80" style="color: var(--tb-accent-text);">
-            查看全部 <ArrowRight class="w-3.5 h-3.5" />
+            {{ t('dashboard.viewAll') }} <ArrowRight class="w-3.5 h-3.5" />
           </router-link>
         </div>
 
-        <div v-if="loading" class="py-12 text-center text-[13px]" style="color: var(--tb-text-muted);">加载中…</div>
+        <div v-if="loading" class="py-12 text-center text-[13px]" style="color: var(--tb-text-muted);">{{ t('dashboard.loading') }}</div>
         <div v-else-if="todos.length === 0" class="flex-1 flex flex-col items-center justify-center py-10 text-center gap-3">
           <div class="w-12 h-12 rounded-2xl flex items-center justify-center" style="background: var(--tb-success-soft); color: var(--tb-success);">
             <CheckCircle2 class="w-6 h-6" />
           </div>
           <div class="space-y-1">
-            <div class="text-sm font-medium">所有审批已清空</div>
-            <p class="text-xs" style="color: var(--tb-text-muted);">当前没有需要你处理的流程申请，可以去看板推进新任务。</p>
+            <div class="text-sm font-medium">{{ t('dashboard.inboxClearedTitle') }}</div>
+            <p class="text-xs" style="color: var(--tb-text-muted);">{{ t('dashboard.inboxClearedDesc') }}</p>
           </div>
-          <router-link to="/tasks" class="tb-btn-ghost mt-1">打开任务看板</router-link>
+          <router-link to="/tasks" class="tb-btn-ghost mt-1">{{ t('dashboard.openTaskBoard') }}</router-link>
         </div>
         <div v-else class="divide-y" style="border-color: var(--tb-border);">
           <router-link
@@ -78,11 +78,11 @@
             <div class="min-w-0">
               <div class="text-[14px] font-medium truncate">{{ item.title }}</div>
               <div class="text-xs mt-1 truncate" style="color: var(--tb-text-muted);">
-                {{ item.template_name }} · 发起人：{{ item.applicant_name || '-' }}
+                {{ item.template_name }} · {{ t('dashboard.applicantLabel', { name: item.applicant_name || '-' }) }}
               </div>
             </div>
             <span class="text-xs font-medium px-2.5 py-1 rounded-full shrink-0" style="background: var(--tb-warning-soft); color: var(--tb-warning);">
-              待处理
+              {{ t('dashboard.statusPending') }}
             </span>
           </router-link>
         </div>
@@ -91,8 +91,8 @@
       <!-- Task Distribution -->
       <div class="tb-card p-5 sm:p-6 flex flex-col gap-5 lg:col-span-5">
         <div class="flex items-center justify-between">
-          <h3 class="text-[15px] font-semibold">任务分布</h3>
-          <span class="text-xs font-mono" style="color: var(--tb-text-muted);">共 {{ stats.total_tasks }} 项</span>
+          <h3 class="text-[15px] font-semibold">{{ t('dashboard.taskDistributionTitle') }}</h3>
+          <span class="text-xs font-mono" style="color: var(--tb-text-muted);">{{ t('dashboard.totalTasksCount', { count: stats.total_tasks }) }}</span>
         </div>
 
         <!-- Combined Segmented Bar -->
@@ -121,9 +121,9 @@
         <div class="mt-auto pt-4 border-t flex items-center justify-between text-[13px]" style="border-color: var(--tb-border);">
           <div class="flex items-center gap-2" style="color: var(--tb-text-muted);">
             <Users class="w-4 h-4" />
-            <span>团队成员</span>
+            <span>{{ t('dashboard.teamMembers') }}</span>
           </div>
-          <span class="font-mono font-semibold tabular-nums">{{ stats.total_members }} 人</span>
+          <span class="font-mono font-semibold tabular-nums">{{ t('dashboard.membersCount', { count: stats.total_members }) }}</span>
         </div>
       </div>
     </section>
@@ -131,8 +131,8 @@
     <!-- Quick Launch Flow Grid (comfortable 2x3 / 3x2 cards with tinted icons) -->
     <section class="space-y-3.5">
       <div class="flex items-center justify-between">
-        <h3 class="text-[15px] font-semibold">快捷发起流程</h3>
-        <span class="text-xs" style="color: var(--tb-text-muted);">选择模板一键发起申请</span>
+        <h3 class="text-[15px] font-semibold">{{ t('dashboard.quickLaunchTitle') }}</h3>
+        <span class="text-xs" style="color: var(--tb-text-muted);">{{ t('dashboard.quickLaunchHint') }}</span>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
         <router-link
@@ -161,6 +161,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import {
   Plus, ArrowRight, Clock, KanbanSquare, CheckCircle2, AlertTriangle,
   GitPullRequestArrow, Users, Calendar, Wallet, FileText, Package, ClipboardList, Download,
@@ -170,6 +171,7 @@ import { apiFetch } from '../api/http'
 import { useAuth } from '../stores/auth'
 import { useRealtime } from '../stores/realtime'
 
+const { t, locale } = useI18n()
 const { user } = useAuth()
 const { onEvent } = useRealtime()
 let stopListen = null
@@ -184,12 +186,19 @@ const exportOpen = ref(false)
 
 const greeting = computed(() => {
   const h = new Date().getHours()
-  if (h < 12) return '早上好'
-  if (h < 18) return '下午好'
-  return '晚上好'
+  if (h < 12) return t('dashboard.greetingMorning')
+  if (h < 18) return t('dashboard.greetingAfternoon')
+  return t('dashboard.greetingEvening')
+})
+const greetingLine = computed(() => {
+  const name = user.value?.name || t('dashboard.memberFallback')
+  return locale.value === 'en-US' ? `${greeting.value}, ${name}` : `${greeting.value}，${name}`
 })
 const todayLabel = computed(() => {
   const d = new Date()
+  if (locale.value === 'en-US') {
+    return new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).format(d)
+  }
   const days = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
   return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${days[d.getDay()]}`
 })
@@ -200,18 +209,18 @@ const completionRate = computed(() => {
 })
 
 const kpiCards = computed(() => [
-  { label: '待我审批', value: stats.value.todo_flows, hint: `全站待审 ${stats.value.pending_flows} 项`, icon: Clock, softBg: 'var(--tb-warning-soft)', color: 'var(--tb-warning)' },
-  { label: '进行中任务', value: stats.value.doing_tasks, hint: `全部任务 ${stats.value.total_tasks} 项`, icon: KanbanSquare, softBg: 'var(--tb-info-soft)', color: 'var(--tb-info)' },
-  { label: '已完成率', value: `${completionRate.value}%`, hint: `已完成 ${stats.value.done_tasks} 项`, icon: CheckCircle2, softBg: 'var(--tb-success-soft)', color: 'var(--tb-success)' },
-  { label: '已逾期', value: stats.value.overdue_tasks, hint: stats.value.overdue_tasks ? '建议优先处理' : '当前节奏良好', icon: AlertTriangle, softBg: stats.value.overdue_tasks ? 'var(--tb-danger-soft)' : 'var(--tb-subtle)', color: stats.value.overdue_tasks ? 'var(--tb-danger)' : 'var(--tb-text-muted)' },
+  { label: t('dashboard.kpiPendingTitle'), value: stats.value.todo_flows, hint: t('dashboard.kpiPendingHint', { count: stats.value.pending_flows }), icon: Clock, softBg: 'var(--tb-warning-soft)', color: 'var(--tb-warning)' },
+  { label: t('dashboard.kpiDoingTitle'), value: stats.value.doing_tasks, hint: t('dashboard.kpiDoingHint', { count: stats.value.total_tasks }), icon: KanbanSquare, softBg: 'var(--tb-info-soft)', color: 'var(--tb-info)' },
+  { label: t('dashboard.kpiDoneRateTitle'), value: `${completionRate.value}%`, hint: t('dashboard.kpiDoneRateHint', { count: stats.value.done_tasks }), icon: CheckCircle2, softBg: 'var(--tb-success-soft)', color: 'var(--tb-success)' },
+  { label: t('dashboard.kpiOverdueTitle'), value: stats.value.overdue_tasks, hint: stats.value.overdue_tasks ? t('dashboard.kpiOverdueHintAction') : t('dashboard.kpiOverdueHintGood'), icon: AlertTriangle, softBg: stats.value.overdue_tasks ? 'var(--tb-danger-soft)' : 'var(--tb-subtle)', color: stats.value.overdue_tasks ? 'var(--tb-danger)' : 'var(--tb-text-muted)' },
 ])
 
 const bars = computed(() => {
   const total = Math.max(stats.value.total_tasks, 1)
   return [
-    { label: '待处理', count: stats.value.todo_tasks, pct: Math.round((stats.value.todo_tasks / total) * 100), color: '#94a3b8' },
-    { label: '进行中', count: stats.value.doing_tasks, pct: Math.round((stats.value.doing_tasks / total) * 100), color: 'var(--tb-warning)' },
-    { label: '已完成', count: stats.value.done_tasks, pct: Math.round((stats.value.done_tasks / total) * 100), color: 'var(--tb-success)' },
+    { label: t('dashboard.barTodo'), count: stats.value.todo_tasks, pct: Math.round((stats.value.todo_tasks / total) * 100), color: '#94a3b8' },
+    { label: t('dashboard.barDoing'), count: stats.value.doing_tasks, pct: Math.round((stats.value.doing_tasks / total) * 100), color: 'var(--tb-warning)' },
+    { label: t('dashboard.barDone'), count: stats.value.done_tasks, pct: Math.round((stats.value.done_tasks / total) * 100), color: 'var(--tb-success)' },
   ]
 })
 

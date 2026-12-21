@@ -1,14 +1,25 @@
 <template>
   <div class="min-h-screen flex flex-col items-center justify-center p-4 relative" style="background: var(--tb-bg); color: var(--tb-text);">
-    <button
-      type="button"
-      class="tb-btn-ghost absolute top-4 right-4 !px-2.5 !py-1.5"
-      @click="toggleTheme"
-    >
-      <Sun v-if="isDark" class="w-3.5 h-3.5" />
-      <Moon v-else class="w-3.5 h-3.5" />
-      <span class="text-xs">{{ isDark ? '亮色' : '暗色' }}</span>
-    </button>
+    <div class="absolute top-4 right-4 flex items-center gap-2">
+      <button
+        type="button"
+        class="tb-btn-ghost !px-2.5 !py-1.5"
+        :title="t('shell.switchLanguage')"
+        @click="toggleLocale"
+      >
+        <Languages class="w-3.5 h-3.5" />
+        <span class="text-xs">{{ locale === 'zh-CN' ? '中 / EN' : 'EN / 中' }}</span>
+      </button>
+      <button
+        type="button"
+        class="tb-btn-ghost !px-2.5 !py-1.5"
+        @click="toggleTheme"
+      >
+        <Sun v-if="isDark" class="w-3.5 h-3.5" />
+        <Moon v-else class="w-3.5 h-3.5" />
+        <span class="text-xs">{{ isDark ? t('shell.light') : t('shell.dark') }}</span>
+      </button>
+    </div>
 
     <div class="w-full max-w-[360px] space-y-6">
       <div class="flex flex-col items-center text-center space-y-2.5">
@@ -17,33 +28,33 @@
           style="background: var(--tb-accent);"
         >TB</div>
         <div>
-          <h1 class="text-xl font-semibold tracking-tight">登录 TeamBoard</h1>
-          <p class="text-xs mt-1" style="color: var(--tb-text-muted);">轻量级团队协作看板与审批工作台</p>
+          <h1 class="text-xl font-semibold tracking-tight">{{ t('auth.loginTitle') }}</h1>
+          <p class="text-xs mt-1" style="color: var(--tb-text-muted);">{{ t('auth.loginSubtitle') }}</p>
         </div>
       </div>
 
       <form class="tb-card p-6 space-y-4 shadow-sm" @submit.prevent="onSubmit">
         <div class="space-y-1.5">
-          <label for="username" class="text-xs font-medium" style="color: var(--tb-text-secondary);">账号</label>
+          <label for="username" class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('auth.username') }}</label>
           <input
             id="username"
             v-model="username"
             type="text"
             class="tb-input"
-            placeholder="请输入账号或学号"
+            :placeholder="t('auth.usernamePlaceholder')"
             autocomplete="username"
             required
           />
         </div>
         <div class="space-y-1.5">
-          <label for="password" class="text-xs font-medium" style="color: var(--tb-text-secondary);">密码</label>
+          <label for="password" class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('auth.password') }}</label>
           <div class="relative">
             <input
               id="password"
               v-model="password"
               :type="showPwd ? 'text' : 'password'"
               class="tb-input pr-10"
-              placeholder="请输入密码"
+              :placeholder="t('auth.passwordPlaceholder')"
               autocomplete="current-password"
               required
             />
@@ -67,12 +78,12 @@
         >{{ errorMsg }}</p>
 
         <button type="submit" class="tb-btn-primary w-full !py-2" :disabled="submitting">
-          {{ submitting ? '登录中…' : '登录' }}
+          {{ submitting ? t('auth.signingIn') : t('auth.signIn') }}
         </button>
       </form>
 
       <p class="text-center text-[11px]" style="color: var(--tb-text-muted);">
-        请联系系统管理员获取账号 · TeamBoard
+        {{ t('auth.loginFooter') }}
       </p>
     </div>
   </div>
@@ -81,11 +92,14 @@
 <script setup>
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Sun, Moon, Eye, EyeOff } from 'lucide-vue-next'
+import { useI18n } from 'vue-i18n'
+import { Sun, Moon, Eye, EyeOff, Languages } from 'lucide-vue-next'
+import { toggleLocale } from '../i18n'
 import { useAuth } from '../stores/auth'
 import { useTheme } from '../stores/theme'
 
 const router = useRouter()
+const { t, locale } = useI18n()
 const { login } = useAuth()
 const { isDark, toggleTheme } = useTheme()
 
@@ -103,9 +117,9 @@ async function onSubmit() {
     router.push('/dashboard')
   } catch (err) {
     if (err.status === 429) {
-      errorMsg.value = err.message || '尝试次数过多，请稍后再试'
+      errorMsg.value = err.message || t('auth.tooManyAttempts')
     } else {
-      errorMsg.value = err.message || '账号或密码错误'
+      errorMsg.value = err.message || t('auth.invalidCredentials')
     }
   } finally {
     submitting.value = false

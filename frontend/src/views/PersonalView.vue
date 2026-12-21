@@ -22,33 +22,33 @@
 
     <!-- Editable Profile Form -->
     <form class="tb-card p-5 space-y-3.5" @submit.prevent="onSaveProfile">
-      <div class="text-sm font-semibold">个人资料</div>
+      <div class="text-sm font-semibold">{{ t('personal.profileTitle') }}</div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div class="space-y-1">
-          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">姓名 *</label>
+          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('personal.nameLabel') }} *</label>
           <input v-model="profileForm.name" type="text" class="tb-input" maxlength="40" required />
         </div>
         <div class="space-y-1">
-          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">头像缩写（最多 4 字）</label>
-          <input v-model="profileForm.initials" type="text" class="tb-input" maxlength="4" placeholder="留空则自动取姓名末两字" />
+          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('personal.initialsLabel') }}</label>
+          <input v-model="profileForm.initials" type="text" class="tb-input" maxlength="4" :placeholder="t('personal.initialsPlaceholder')" />
         </div>
         <div class="space-y-1">
-          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">团队角色 / 职能</label>
-          <input v-model="profileForm.team_role" type="text" class="tb-input" placeholder="如：前端开发 / 产品设计" />
+          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('personal.teamRoleLabel') }}</label>
+          <input v-model="profileForm.team_role" type="text" class="tb-input" :placeholder="t('personal.teamRolePlaceholder')" />
         </div>
         <div class="space-y-1">
-          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">学院 / 部门</label>
-          <input v-model="profileForm.college" type="text" class="tb-input" placeholder="如：计算机学院" />
+          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('personal.collegeLabel') }}</label>
+          <input v-model="profileForm.college" type="text" class="tb-input" :placeholder="t('personal.collegePlaceholder')" />
         </div>
       </div>
       <p v-if="profileErr" class="text-xs px-2.5 py-1.5 rounded-md" style="background: var(--tb-danger-soft); color: var(--tb-danger);">{{ profileErr }}</p>
       <div class="flex justify-end">
-        <button type="submit" class="tb-btn-primary" :disabled="profileSaving">{{ profileSaving ? '保存中…' : '保存资料' }}</button>
+        <button type="submit" class="tb-btn-primary" :disabled="profileSaving">{{ profileSaving ? t('common.saving') : t('personal.saveProfile') }}</button>
       </div>
     </form>
 
     <div class="tb-card p-5 space-y-3">
-      <div class="text-sm font-semibold">外观主题</div>
+      <div class="text-sm font-semibold">{{ t('personal.themeTitle') }}</div>
       <div class="grid grid-cols-3 gap-2">
         <button
           v-for="opt in themeOpts"
@@ -64,20 +64,20 @@
     </div>
 
     <form class="tb-card p-5 space-y-3.5" @submit.prevent="onChangePwd">
-      <div class="text-sm font-semibold">修改密码</div>
+      <div class="text-sm font-semibold">{{ t('personal.changePwdTitle') }}</div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div class="space-y-1">
-          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">当前密码</label>
+          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('personal.currentPwd') }}</label>
           <input v-model="oldPwd" type="password" class="tb-input" required />
         </div>
         <div class="space-y-1">
-          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">新密码（至少 6 位）</label>
+          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('personal.newPwdMin6') }}</label>
           <input v-model="newPwd" type="password" class="tb-input" minlength="6" required />
         </div>
       </div>
       <p v-if="err" class="text-xs px-2.5 py-1.5 rounded-md" style="background: var(--tb-danger-soft); color: var(--tb-danger);">{{ err }}</p>
       <div class="flex justify-end">
-        <button type="submit" class="tb-btn-primary" :disabled="saving">{{ saving ? '保存中…' : '更新密码' }}</button>
+        <button type="submit" class="tb-btn-primary" :disabled="saving">{{ saving ? t('common.saving') : t('personal.updatePwd') }}</button>
       </div>
     </form>
   </div>
@@ -85,10 +85,12 @@
 
 <script setup>
 import { ref, reactive, computed, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { apiFetch } from '../api/http'
 import { useAuth } from '../stores/auth'
 import { useTheme } from '../stores/theme'
 
+const { t } = useI18n()
 const { user, changePassword, showToast, setUser } = useAuth()
 const { preference, setTheme } = useTheme()
 
@@ -118,23 +120,23 @@ const newPwd = ref('')
 const err = ref('')
 const saving = ref(false)
 
-const themeOpts = [
-  { value: 'system', label: '跟随系统' },
-  { value: 'light', label: '亮色模式' },
-  { value: 'dark', label: '暗色模式' },
-]
+const themeOpts = computed(() => [
+  { value: 'system', label: t('personal.themeSystem') },
+  { value: 'light', label: t('personal.themeLight') },
+  { value: 'dark', label: t('personal.themeDark') },
+])
 
 const profileRows = computed(() => [
-  ['账号', user.value?.username],
-  ['角色', user.value?.role],
-  ['学号/工号', user.value?.student_id],
-  ['加入日期', user.value?.joined_at],
+  [t('personal.account'), user.value?.username],
+  [t('personal.role'), user.value?.role],
+  [t('personal.studentId'), user.value?.student_id],
+  [t('personal.joinedAt'), user.value?.joined_at],
 ])
 
 async function onSaveProfile() {
   profileErr.value = ''
   if (!profileForm.name.trim()) {
-    profileErr.value = '姓名不能为空'
+    profileErr.value = t('personal.nameRequired')
     return
   }
   profileSaving.value = true
@@ -151,9 +153,9 @@ async function onSaveProfile() {
     if (res?.user) {
       setUser(res.user)
     }
-    showToast('个人资料已更新', 'success')
+    showToast(t('personal.profileUpdated'), 'success')
   } catch (e) {
-    profileErr.value = e.message || '保存失败'
+    profileErr.value = e.message || t('personal.saveFailed')
   } finally {
     profileSaving.value = false
   }
@@ -166,9 +168,9 @@ async function onChangePwd() {
     await changePassword(oldPwd.value, newPwd.value)
     oldPwd.value = ''
     newPwd.value = ''
-    showToast('密码已更新', 'success')
+    showToast(t('personal.pwdUpdated'), 'success')
   } catch (e) {
-    err.value = e.message || '修改失败'
+    err.value = e.message || t('personal.pwdUpdateFailed')
   } finally {
     saving.value = false
   }

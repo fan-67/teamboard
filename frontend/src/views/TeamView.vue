@@ -2,16 +2,16 @@
   <div class="space-y-4">
     <div v-if="!hasPermission('team:manage')" class="tb-card p-10 text-center space-y-3">
       <Users class="w-8 h-8 mx-auto opacity-40" />
-      <div class="text-sm font-semibold">需要管理员权限</div>
-      <p class="text-xs" style="color: var(--tb-text-muted);">成员与权限管理仅对拥有 team:manage 权限的管理员开放。</p>
-      <router-link to="/dashboard" class="tb-btn-ghost">返回总览看板</router-link>
+      <div class="text-sm font-semibold">{{ t('team.noPermTitle') }}</div>
+      <p class="text-xs" style="color: var(--tb-text-muted);">{{ t('team.noPermDesc') }}</p>
+      <router-link to="/dashboard" class="tb-btn-ghost">{{ t('team.backDashboard') }}</router-link>
     </div>
 
     <template v-else>
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <input v-model="keyword" type="text" placeholder="搜索姓名 / 账号 / 学院 / 学号…" class="tb-input !py-1.5 sm:!w-64" />
+        <input v-model="keyword" type="text" :placeholder="t('team.searchPlaceholder')" class="tb-input !py-1.5 sm:!w-64" />
         <button type="button" class="tb-btn-primary shrink-0" @click="openAdd">
-          <Plus class="w-3.5 h-3.5" />添加成员
+          <Plus class="w-3.5 h-3.5" />{{ t('team.addMember') }}
         </button>
       </div>
 
@@ -27,8 +27,8 @@
         </button>
       </div>
 
-      <div v-if="loading" class="tb-card py-12 text-center text-[13px]" style="color: var(--tb-text-muted);">加载中…</div>
-      <div v-else-if="filtered.length === 0" class="tb-card py-12 text-center text-[13px]" style="color: var(--tb-text-muted);">暂无匹配成员</div>
+      <div v-if="loading" class="tb-card py-12 text-center text-[13px]" style="color: var(--tb-text-muted);">{{ t('team.loading') }}</div>
+      <div v-else-if="filtered.length === 0" class="tb-card py-12 text-center text-[13px]" style="color: var(--tb-text-muted);">{{ t('team.empty') }}</div>
       <template v-else>
         <!-- Mobile Cards -->
         <div class="md:hidden space-y-3">
@@ -50,26 +50,26 @@
                         ? 'background: var(--tb-danger-soft); color: var(--tb-danger);'
                         : 'background: var(--tb-success-soft); color: var(--tb-success);'"
                     >
-                      {{ m.is_active === false ? '已停用' : '正常' }}
+                      {{ m.is_active === false ? t('team.statusDisabled') : t('team.statusActive') }}
                     </span>
                     <span
                       v-if="m.must_change_password && m.is_active !== false"
                       class="text-[11px] px-2 py-0.5 rounded-full font-medium"
                       style="background: var(--tb-warning-soft); color: var(--tb-warning);"
-                    >待改密</span>
+                    >{{ t('team.statusMustChangePwd') }}</span>
                   </div>
                 </div>
                 <div class="text-xs font-mono truncate" style="color: var(--tb-text-muted);">
-                  {{ m.username }} · {{ m.role }}<template v-if="m.team_role"> · {{ m.team_role }}</template>
+                  {{ m.username }} · {{ roleLabel(m.role) }}<template v-if="m.team_role"> · {{ m.team_role }}</template>
                 </div>
               </div>
             </div>
             <div class="flex items-center justify-end gap-2 pt-2 border-t" style="border-color: var(--tb-border);">
               <button type="button" class="tb-btn-ghost !py-1 !px-2.5 text-xs" @click="openEdit(m)">
-                <Pencil class="w-3.5 h-3.5" />编辑
+                <Pencil class="w-3.5 h-3.5" />{{ t('team.edit') }}
               </button>
               <button type="button" class="tb-btn-ghost !py-1 !px-2.5 text-xs" @click="openResetPwd(m)">
-                <KeyRound class="w-3.5 h-3.5" />重置密码
+                <KeyRound class="w-3.5 h-3.5" />{{ t('team.resetPwd') }}
               </button>
             </div>
           </article>
@@ -81,13 +81,13 @@
             <table class="w-full text-[13px] text-left">
               <thead class="border-b" style="background: var(--tb-subtle); border-color: var(--tb-border); color: var(--tb-text-muted);">
                 <tr>
-                  <th class="px-5 py-3 font-medium">成员</th>
-                  <th class="px-5 py-3 font-medium">账号</th>
-                  <th class="px-5 py-3 font-medium">角色 / 职能</th>
-                  <th class="px-5 py-3 font-medium">学院/部门</th>
-                  <th class="px-5 py-3 font-medium">学号/工号</th>
-                  <th class="px-5 py-3 font-medium">状态</th>
-                  <th class="px-5 py-3 font-medium text-right">操作</th>
+                  <th class="px-5 py-3 font-medium">{{ t('team.table.member') }}</th>
+                  <th class="px-5 py-3 font-medium">{{ t('team.table.username') }}</th>
+                  <th class="px-5 py-3 font-medium">{{ t('team.table.roleFunction') }}</th>
+                  <th class="px-5 py-3 font-medium">{{ t('team.table.college') }}</th>
+                  <th class="px-5 py-3 font-medium">{{ t('team.table.studentId') }}</th>
+                  <th class="px-5 py-3 font-medium">{{ t('team.table.status') }}</th>
+                  <th class="px-5 py-3 font-medium text-right">{{ t('team.table.actions') }}</th>
                 </tr>
               </thead>
               <tbody class="divide-y" style="border-color: var(--tb-border);">
@@ -106,7 +106,7 @@
                   <td class="px-5 py-3.5 font-mono text-xs" style="color: var(--tb-text-secondary);">{{ m.username }}</td>
                   <td class="px-5 py-3.5">
                     <span class="text-xs px-2.5 py-0.5 rounded-full font-medium" :style="m.is_admin ? 'background: var(--tb-accent-soft); color: var(--tb-accent-text);' : 'background: var(--tb-subtle); color: var(--tb-text-secondary);'">
-                      {{ m.role }}
+                      {{ roleLabel(m.role) }}
                     </span>
                     <span v-if="m.team_role" class="ml-1.5 text-xs" style="color: var(--tb-text-muted);">{{ m.team_role }}</span>
                   </td>
@@ -119,21 +119,21 @@
                         :style="m.is_active === false
                           ? 'background: var(--tb-danger-soft); color: var(--tb-danger);'
                           : 'background: var(--tb-success-soft); color: var(--tb-success);'"
-                      >{{ m.is_active === false ? '已停用' : '正常' }}</span>
+                      >{{ m.is_active === false ? t('team.statusDisabled') : t('team.statusActive') }}</span>
                       <span
                         v-if="m.must_change_password && m.is_active !== false"
                         class="text-[11px] px-2 py-0.5 rounded-full font-medium"
                         style="background: var(--tb-warning-soft); color: var(--tb-warning);"
-                      >待改密</span>
+                      >{{ t('team.statusMustChangePwd') }}</span>
                     </div>
                   </td>
                   <td class="px-5 py-3.5 text-right whitespace-nowrap">
                     <div class="inline-flex items-center gap-1.5">
                       <button type="button" class="tb-btn-ghost !py-1 !px-2.5 text-xs" @click="openEdit(m)">
-                        <Pencil class="w-3.5 h-3.5" />编辑
+                        <Pencil class="w-3.5 h-3.5" />{{ t('team.edit') }}
                       </button>
                       <button type="button" class="tb-btn-ghost !py-1 !px-2.5 text-xs" @click="openResetPwd(m)">
-                        <KeyRound class="w-3.5 h-3.5" />重置密码
+                        <KeyRound class="w-3.5 h-3.5" />{{ t('team.resetPwd') }}
                       </button>
                     </div>
                   </td>
@@ -145,37 +145,37 @@
       </template>
 
       <!-- Add Member Drawer -->
-      <SlideDrawer :open="drawerOpen" subtitle="团队成员" title="添加新成员" @close="drawerOpen = false">
+      <SlideDrawer :open="drawerOpen" :subtitle="t('team.addDrawer.subtitle')" :title="t('team.addDrawer.title')" @close="drawerOpen = false">
         <form class="space-y-3.5" @submit.prevent="submitMember">
           <div class="grid grid-cols-2 gap-3">
             <div class="space-y-1">
-              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">账号 *</label>
-              <input v-model="form.username" type="text" class="tb-input" required placeholder="如 20260001" />
+              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('team.addDrawer.username') }}</label>
+              <input v-model="form.username" type="text" class="tb-input" required :placeholder="t('team.addDrawer.usernamePlaceholder')" />
             </div>
             <div class="space-y-1">
-              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">姓名 *</label>
-              <input v-model="form.name" type="text" class="tb-input" required placeholder="真实姓名" />
+              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('team.addDrawer.name') }}</label>
+              <input v-model="form.name" type="text" class="tb-input" required :placeholder="t('team.addDrawer.namePlaceholder')" />
             </div>
           </div>
           <div class="grid grid-cols-2 gap-3">
             <div class="space-y-1">
-              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">身份 / 角色</label>
+              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('team.addDrawer.role') }}</label>
               <select v-model="form.role" class="tb-input" @change="onAddRoleChange">
-                <option value="成员">成员</option>
-                <option value="负责人">负责人</option>
-                <option value="指导老师">指导老师</option>
-                <option value="系统管理员">系统管理员</option>
+                <option value="成员">{{ t('team.roles.member') }}</option>
+                <option value="负责人">{{ t('team.roles.lead') }}</option>
+                <option value="指导老师">{{ t('team.roles.advisor') }}</option>
+                <option value="系统管理员">{{ t('team.roles.sysAdmin') }}</option>
               </select>
             </div>
             <div class="space-y-1">
-              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">团队职能</label>
-              <input v-model="form.team_role" type="text" class="tb-input" placeholder="如 后端 / 设计" />
+              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('team.addDrawer.teamRole') }}</label>
+              <input v-model="form.team_role" type="text" class="tb-input" :placeholder="t('team.addDrawer.teamRolePlaceholder')" />
             </div>
           </div>
           <label class="flex items-center justify-between p-3 rounded-xl border cursor-pointer" style="border-color: var(--tb-border); background: var(--tb-subtle);">
             <div>
-              <div class="text-xs font-medium">授予管理后台权限（系统管理员/指导老师）</div>
-              <div class="text-[11px]" style="color: var(--tb-text-muted);">允许进入管理后台管理成员、空间、审批模板与集成</div>
+              <div class="text-xs font-medium">{{ t('team.addDrawer.grantAdminTitle') }}</div>
+              <div class="text-[11px]" style="color: var(--tb-text-muted);">{{ t('team.addDrawer.grantAdminDesc') }}</div>
             </div>
             <input
               v-model="form.is_admin"
@@ -186,68 +186,68 @@
           </label>
           <div class="grid grid-cols-2 gap-3">
             <div class="space-y-1">
-              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">学号/工号</label>
+              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('team.addDrawer.studentId') }}</label>
               <input v-model="form.student_id" type="text" class="tb-input" />
             </div>
             <div class="space-y-1">
-              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">加入日期</label>
+              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('team.addDrawer.joinedAt') }}</label>
               <input v-model="form.joined_at" type="date" class="tb-input" />
             </div>
           </div>
           <div class="space-y-1">
-            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">学院/部门</label>
+            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('team.addDrawer.college') }}</label>
             <input v-model="form.college" type="text" class="tb-input" />
           </div>
-          <p class="text-[11px]" style="color: var(--tb-text-muted);">未填密码时默认生成初始密码（`tb@学号` 或 `tb@账号`），首次登录强制修改。</p>
+          <p class="text-[11px]" style="color: var(--tb-text-muted);">{{ t('team.addDrawer.defaultPwdHint') }}</p>
           <p v-if="err" class="text-xs px-2.5 py-1.5 rounded-md" style="background: var(--tb-danger-soft); color: var(--tb-danger);">{{ err }}</p>
         </form>
         <template #footer>
-          <button type="button" class="tb-btn-ghost" @click="drawerOpen = false">取消</button>
-          <button type="button" class="tb-btn-primary" :disabled="saving" @click="submitMember">{{ saving ? '创建中…' : '创建成员' }}</button>
+          <button type="button" class="tb-btn-ghost" @click="drawerOpen = false">{{ t('team.addDrawer.cancel') }}</button>
+          <button type="button" class="tb-btn-primary" :disabled="saving" @click="submitMember">{{ saving ? t('team.addDrawer.creating') : t('team.addDrawer.create') }}</button>
         </template>
       </SlideDrawer>
 
       <!-- Edit Member Drawer -->
       <SlideDrawer
         :open="editDrawerOpen"
-        :subtitle="editTarget ? `成员 @${editTarget.username}` : '编辑成员'"
-        :title="editTarget ? `编辑：${editTarget.name}` : '编辑成员'"
+        :subtitle="editTarget ? t('team.editDrawer.subtitleWithUser', { username: editTarget.username }) : t('team.editDrawer.subtitleFallback')"
+        :title="editTarget ? t('team.editDrawer.titleWithName', { name: editTarget.name }) : t('team.editDrawer.titleFallback')"
         @close="editDrawerOpen = false"
       >
         <form class="space-y-3.5" @submit.prevent="submitEdit">
           <div class="grid grid-cols-2 gap-3">
             <div class="space-y-1">
-              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">姓名 *</label>
+              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('team.editDrawer.name') }}</label>
               <input v-model="editForm.name" type="text" class="tb-input" maxlength="40" required />
             </div>
             <div class="space-y-1">
-              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">头像缩写</label>
-              <input v-model="editForm.initials" type="text" class="tb-input" maxlength="4" placeholder="留空自动生成" />
+              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('team.editDrawer.initials') }}</label>
+              <input v-model="editForm.initials" type="text" class="tb-input" maxlength="4" :placeholder="t('team.editDrawer.initialsPlaceholder')" />
             </div>
           </div>
           <div class="grid grid-cols-2 gap-3">
             <div class="space-y-1">
-              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">身份 / 角色</label>
+              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('team.editDrawer.role') }}</label>
               <select v-model="editForm.role" class="tb-input" @change="onEditRoleChange">
-                <option value="成员">成员</option>
-                <option value="负责人">负责人</option>
-                <option value="指导老师">指导老师</option>
-                <option value="系统管理员">系统管理员</option>
-                <option v-if="editForm.role === '管理员'" value="管理员">管理员</option>
+                <option value="成员">{{ t('team.roles.member') }}</option>
+                <option value="负责人">{{ t('team.roles.lead') }}</option>
+                <option value="指导老师">{{ t('team.roles.advisor') }}</option>
+                <option value="系统管理员">{{ t('team.roles.sysAdmin') }}</option>
+                <option v-if="editForm.role === '管理员'" value="管理员">{{ t('team.roles.admin') }}</option>
               </select>
             </div>
             <div class="space-y-1">
-              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">团队职能</label>
-              <input v-model="editForm.team_role" type="text" class="tb-input" placeholder="如 后端 / 设计" />
+              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('team.editDrawer.teamRole') }}</label>
+              <input v-model="editForm.team_role" type="text" class="tb-input" :placeholder="t('team.editDrawer.teamRolePlaceholder')" />
             </div>
           </div>
           <div class="grid grid-cols-2 gap-3">
             <div class="space-y-1">
-              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">学院/部门</label>
+              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('team.editDrawer.college') }}</label>
               <input v-model="editForm.college" type="text" class="tb-input" />
             </div>
             <div class="space-y-1">
-              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">学号/工号</label>
+              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('team.editDrawer.studentId') }}</label>
               <input v-model="editForm.student_id" type="text" class="tb-input" />
             </div>
           </div>
@@ -255,8 +255,8 @@
           <div class="space-y-2.5 pt-2">
             <label class="flex items-center justify-between p-3 rounded-xl border cursor-pointer" style="border-color: var(--tb-border); background: var(--tb-subtle);">
               <div>
-                <div class="text-xs font-medium">授予管理后台权限（系统管理员/指导老师）</div>
-                <div class="text-[11px]" style="color: var(--tb-text-muted);">允许管理成员、空间、审批模板、审计日志与 Webhook</div>
+                <div class="text-xs font-medium">{{ t('team.editDrawer.grantAdminTitle') }}</div>
+                <div class="text-[11px]" style="color: var(--tb-text-muted);">{{ t('team.editDrawer.grantAdminDesc') }}</div>
               </div>
               <input
                 v-model="editForm.is_admin"
@@ -272,9 +272,9 @@
               style="border-color: var(--tb-border); background: var(--tb-subtle);"
             >
               <div>
-                <div class="text-xs font-medium">账号启用状态</div>
+                <div class="text-xs font-medium">{{ t('team.editDrawer.activeTitle') }}</div>
                 <div class="text-[11px]" style="color: var(--tb-text-muted);">
-                  {{ editTarget?.id === currentUser?.id ? '当前登录账号不可停用' : '停用后该成员将立即下线且无法登录' }}
+                  {{ editTarget?.id === currentUser?.id ? t('team.editDrawer.activeSelfDesc') : t('team.editDrawer.activeOtherDesc') }}
                 </div>
               </div>
               <input
@@ -289,8 +289,8 @@
           <p v-if="editErr" class="text-xs px-2.5 py-1.5 rounded-md" style="background: var(--tb-danger-soft); color: var(--tb-danger);">{{ editErr }}</p>
         </form>
         <template #footer>
-          <button type="button" class="tb-btn-ghost" @click="editDrawerOpen = false">取消</button>
-          <button type="button" class="tb-btn-primary" :disabled="editSaving" @click="submitEdit">{{ editSaving ? '保存中…' : '保存修改' }}</button>
+          <button type="button" class="tb-btn-ghost" @click="editDrawerOpen = false">{{ t('team.editDrawer.cancel') }}</button>
+          <button type="button" class="tb-btn-primary" :disabled="editSaving" @click="submitEdit">{{ editSaving ? t('team.editDrawer.saving') : t('team.editDrawer.save') }}</button>
         </template>
       </SlideDrawer>
 
@@ -302,25 +302,25 @@
       >
         <div class="tb-card w-full max-w-sm p-5 space-y-4 shadow-2xl">
           <div class="space-y-1">
-            <h3 class="text-base font-semibold">重置成员密码</h3>
+            <h3 class="text-base font-semibold">{{ t('team.resetModal.title') }}</h3>
             <p class="text-xs" style="color: var(--tb-text-muted);">
-              将为「{{ resetTarget?.name }}」（{{ resetTarget?.username }}）重置密码，重置后该成员当前会话将失效，下次登录需强制修改。
+              {{ t('team.resetModal.desc', { name: resetTarget?.name || '', username: resetTarget?.username || '' }) }}
             </p>
           </div>
           <div class="space-y-1">
-            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">自定义临时密码（可选，至少 6 位）</label>
+            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('team.resetModal.customPwdLabel') }}</label>
             <input
               v-model="resetPasswordInput"
               type="text"
               class="tb-input font-mono text-xs"
-              placeholder="留空则重置为默认 tb@学号 或 tb@账号"
+              :placeholder="t('team.resetModal.customPwdPlaceholder')"
             />
           </div>
           <p v-if="resetErr" class="text-xs px-2.5 py-1.5 rounded-md" style="background: var(--tb-danger-soft); color: var(--tb-danger);">{{ resetErr }}</p>
           <div class="flex items-center justify-end gap-2 pt-1">
-            <button type="button" class="tb-btn-ghost" @click="resetOpen = false">取消</button>
+            <button type="button" class="tb-btn-ghost" @click="resetOpen = false">{{ t('team.resetModal.cancel') }}</button>
             <button type="button" class="tb-btn-primary" :disabled="resetSaving" @click="confirmResetPwd">
-              {{ resetSaving ? '重置中…' : '确认重置' }}
+              {{ resetSaving ? t('team.resetModal.resetting') : t('team.resetModal.confirm') }}
             </button>
           </div>
         </div>
@@ -331,12 +331,25 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Plus, Users, Pencil, KeyRound, X } from 'lucide-vue-next'
 import SlideDrawer from '../components/SlideDrawer.vue'
 import { apiFetch } from '../api/http'
 import { useAuth } from '../stores/auth'
 
+const { t } = useI18n()
 const { user: currentUser, hasPermission, showToast, setUser } = useAuth()
+
+function roleLabel(role) {
+  const map = {
+    '成员': t('team.roles.member'),
+    '负责人': t('team.roles.lead'),
+    '指导老师': t('team.roles.advisor'),
+    '系统管理员': t('team.roles.sysAdmin'),
+    '管理员': t('team.roles.admin'),
+  }
+  return map[role] || role
+}
 const members = ref([])
 const loading = ref(false)
 const keyword = ref('')
@@ -379,7 +392,7 @@ async function load() {
     const res = await apiFetch('/users')
     members.value = res.members || []
   } catch (e) {
-    showToast(e.message || '加载失败', 'error')
+    showToast(e.message || t('team.errors.loadFailed'), 'error')
   } finally {
     loading.value = false
   }
@@ -402,7 +415,7 @@ function onAddRoleChange() {
 async function submitMember() {
   err.value = ''
   if (!form.username.trim() || !form.name.trim()) {
-    err.value = '账号和姓名不能为空'
+    err.value = t('team.errors.usernameNameRequired')
     return
   }
   saving.value = true
@@ -416,10 +429,10 @@ async function submitMember() {
       })
     }
     drawerOpen.value = false
-    showToast(res.message || '成员已创建', 'success')
+    showToast(res.message || t('team.toasts.created'), 'success')
     await load()
   } catch (e) {
-    err.value = e.message || '创建失败'
+    err.value = e.message || t('team.errors.createFailed')
   } finally {
     saving.value = false
   }
@@ -453,7 +466,7 @@ async function submitEdit() {
   if (!editTarget.value) return
   editErr.value = ''
   if (!editForm.name.trim()) {
-    editErr.value = '姓名不能为空'
+    editErr.value = t('team.errors.nameRequired')
     return
   }
   editSaving.value = true
@@ -480,9 +493,9 @@ async function submitEdit() {
       await load()
     }
     editDrawerOpen.value = false
-    showToast('成员信息已更新', 'success')
+    showToast(t('team.toasts.updated'), 'success')
   } catch (e) {
-    editErr.value = e.message || '更新失败'
+    editErr.value = e.message || t('team.errors.updateFailed')
   } finally {
     editSaving.value = false
   }
@@ -500,7 +513,7 @@ async function confirmResetPwd() {
   resetErr.value = ''
   const pwd = resetPasswordInput.value.trim()
   if (pwd && pwd.length < 6) {
-    resetErr.value = '重置密码至少 6 位'
+    resetErr.value = t('team.errors.pwdMinLength')
     return
   }
   resetSaving.value = true
@@ -511,11 +524,11 @@ async function confirmResetPwd() {
       body,
     })
     resetOpen.value = false
-    resetResultMsg.value = res?.message || `已重置 ${resetTarget.value.name} 的密码`
-    showToast('密码已重置', 'success')
+    resetResultMsg.value = res?.message || t('team.toasts.resetFallback', { name: resetTarget.value.name })
+    showToast(t('team.toasts.resetDone'), 'success')
     await load()
   } catch (e) {
-    resetErr.value = e.message || '重置失败'
+    resetErr.value = e.message || t('team.errors.resetFailed')
   } finally {
     resetSaving.value = false
   }

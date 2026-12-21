@@ -4,7 +4,7 @@
     <div class="flex items-center justify-between text-xs">
       <div class="flex items-center gap-1.5 font-semibold" style="color: var(--tb-text-secondary);">
         <Paperclip class="w-3.5 h-3.5" />
-        <span>附件资料</span>
+        <span>{{ t('attachments.sectionTitle') }}</span>
       </div>
       <span class="font-mono tabular-nums" style="color: var(--tb-text-muted);">{{ attachments.length }}</span>
     </div>
@@ -31,10 +31,10 @@
       <div class="flex flex-col items-center gap-1">
         <div class="flex items-center gap-1.5 text-xs font-medium" style="color: var(--tb-text-secondary);">
           <UploadCloud class="w-4 h-4" style="color: var(--tb-accent);" />
-          <span>{{ uploading ? uploadStatusText : '点击或拖拽文件到此处上传' }}</span>
+          <span>{{ uploading ? uploadStatusText : t('attachments.dropzoneIdle') }}</span>
         </div>
         <div class="text-[11px]" style="color: var(--tb-text-muted);">
-          支持图片、PDF、Word/Excel/PPT、Markdown、TXT、压缩包 · 单文件最大 {{ maxUploadMb }} MB
+          {{ t('attachments.allowedFormatsHint', { max: maxUploadMb }) }}
         </div>
       </div>
 
@@ -60,10 +60,10 @@
 
     <!-- Attachment List -->
     <div v-if="loading && attachments.length === 0" class="text-xs py-1.5" style="color: var(--tb-text-muted);">
-      加载附件列表…
+      {{ t('attachments.loadingList') }}
     </div>
     <div v-else-if="attachments.length === 0" class="text-xs py-1.5" style="color: var(--tb-text-muted);">
-      暂无附件，可上传文档、表格或截图协作。
+      {{ t('attachments.emptyList') }}
     </div>
     <div v-else class="space-y-1.5">
       <div
@@ -106,11 +106,11 @@
             type="button"
             class="inline-flex items-center gap-1 px-2 py-1 rounded-md cursor-pointer transition-colors hover:bg-[var(--tb-subtle)]"
             style="color: var(--tb-accent-text);"
-            title="在线预览"
+            :title="t('attachments.previewTitle')"
             @click="openPreview(item)"
           >
             <Eye class="w-3.5 h-3.5" />
-            <span>预览</span>
+            <span>{{ t('attachments.previewBtn') }}</span>
           </button>
 
           <a
@@ -118,10 +118,10 @@
             :download="item.filename"
             class="inline-flex items-center gap-1 px-2 py-1 rounded-md transition-colors hover:bg-[var(--tb-subtle)]"
             style="color: var(--tb-text-secondary);"
-            title="下载附件"
+            :title="t('attachments.downloadTitle')"
           >
             <Download class="w-3.5 h-3.5" />
-            <span>下载</span>
+            <span>{{ t('attachments.downloadBtn') }}</span>
           </a>
 
           <button
@@ -129,7 +129,7 @@
             type="button"
             class="p-1.5 rounded-md cursor-pointer transition-colors hover:bg-[var(--tb-danger-soft)]"
             style="color: var(--tb-text-muted);"
-            title="删除附件"
+            :title="t('attachments.deleteTitle')"
             @click="deleteAttachment(item)"
           >
             <Trash2 class="w-3.5 h-3.5" />
@@ -149,6 +149,7 @@
 
 <script setup>
 import { ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import {
   Paperclip,
   UploadCloud,
@@ -194,6 +195,7 @@ const props = defineProps({
   },
 })
 
+const { t } = useI18n()
 const { user, showToast } = useAuth()
 
 const fileInputRef = ref(null)
@@ -264,7 +266,7 @@ async function loadAttachments() {
     }
   } catch (err) {
     if (seq === loadSeq) {
-      errorMsg.value = err?.message || '加载附件列表失败'
+      errorMsg.value = err?.message || t('attachments.loadListError')
     }
   } finally {
     if (seq === loadSeq) {
@@ -307,13 +309,17 @@ async function uploadFiles(files) {
       const file = files[i]
       const limitBytes = maxUploadMb.value * 1024 * 1024
       if (maxUploadMb.value > 0 && file.size > limitBytes) {
-        const msg = `${file.name} 超过单文件大小限制（${maxUploadMb.value} MB）`
+        const msg = t('attachments.fileTooLarge', { name: file.name, max: maxUploadMb.value })
         errorMsg.value = msg
         showToast(msg, 'error')
         continue
       }
 
-      uploadStatusText.value = `正在上传 (${i + 1}/${total})：${file.name}`
+      uploadStatusText.value = t('attachments.uploadingProgress', {
+        current: i + 1,
+        total,
+        name: file.name,
+      })
       uploadPercent.value = Math.max(15, Math.round(((i + 0.5) / total) * 100))
 
       const fd = new FormData()
@@ -335,10 +341,15 @@ async function uploadFiles(files) {
     }
 
     if (uploadedCount > 0) {
-      showToast(uploadedCount === 1 ? '附件上传成功' : `已上传 ${uploadedCount} 个附件`, 'success')
+      showToast(
+        uploadedCount === 1
+          ? t('attachments.uploadSuccessOne')
+          : t('attachments.uploadSuccessMany', { count: uploadedCount }),
+        'success',
+      )
     }
   } catch (err) {
-    const msg = err?.message || '附件上传失败'
+    const msg = err?.message || t('attachments.uploadError')
     errorMsg.value = msg
     showToast(msg, 'error')
   } finally {
@@ -370,9 +381,9 @@ async function deleteAttachment(item) {
       previewOpen.value = false
       previewItem.value = null
     }
-    showToast('附件已删除', 'success')
+    showToast(t('attachments.deleteSuccess'), 'success')
   } catch (err) {
-    showToast(err?.message || '删除附件失败', 'error')
+    showToast(err?.message || t('attachments.deleteError'), 'error')
   }
 }
 

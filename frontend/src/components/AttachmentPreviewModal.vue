@@ -16,7 +16,7 @@
         style="background: var(--tb-surface-elevated); border-color: var(--tb-border-strong); color: var(--tb-text);"
         role="dialog"
         aria-modal="true"
-        :aria-label="`预览附件 ${attachment.filename}`"
+        :aria-label="t('attachments.previewDialogAria', { name: attachment.filename })"
       >
         <!-- Top Toolbar -->
         <div
@@ -55,7 +55,7 @@
                 @click="editMode = false"
               >
                 <Eye class="w-3.5 h-3.5" />
-                <span>预览</span>
+                <span>{{ t('attachments.modePreview') }}</span>
               </button>
               <button
                 type="button"
@@ -66,7 +66,7 @@
                 @click="enterEditMode"
               >
                 <Pencil class="w-3.5 h-3.5" />
-                <span>在线编辑</span>
+                <span>{{ t('attachments.modeEdit') }}</span>
               </button>
             </div>
 
@@ -76,14 +76,14 @@
               class="tb-btn-ghost !py-1.5 !px-3 text-xs"
             >
               <Download class="w-3.5 h-3.5" />
-              <span>下载</span>
+              <span>{{ t('attachments.downloadBtn') }}</span>
             </a>
 
             <button
               type="button"
               class="p-2 rounded-lg cursor-pointer transition-colors hover:bg-[var(--tb-subtle)]"
               style="color: var(--tb-text-muted);"
-              aria-label="关闭预览"
+              :aria-label="t('attachments.closePreviewAria')"
               @click="emit('close')"
             >
               <X class="w-4 h-4" />
@@ -100,7 +100,7 @@
             style="color: var(--tb-text-muted);"
           >
             <Loader2 class="w-6 h-6 animate-spin" style="color: var(--tb-accent);" />
-            <span>正在加载预览…</span>
+            <span>{{ t('attachments.loadingPreview') }}</span>
           </div>
 
           <!-- Error State -->
@@ -115,10 +115,10 @@
               {{ errorMsg }}
             </div>
             <div class="flex items-center gap-2">
-              <button type="button" class="tb-btn-ghost text-xs" @click="loadPreview">重试</button>
+              <button type="button" class="tb-btn-ghost text-xs" @click="loadPreview">{{ t('attachments.retryBtn') }}</button>
               <a :href="downloadUrl" :download="attachment.filename" class="tb-btn-primary text-xs">
                 <Download class="w-3.5 h-3.5" />
-                <span>下载文件</span>
+                <span>{{ t('attachments.downloadFileBtn') }}</span>
               </a>
             </div>
           </div>
@@ -129,11 +129,11 @@
               <textarea
                 v-model="editDraft"
                 class="tb-input flex-1 min-h-[320px] font-mono text-xs leading-relaxed resize-none"
-                placeholder="输入文档内容…"
+                :placeholder="t('attachments.editorPlaceholder')"
               />
               <div class="flex items-center justify-between gap-2 shrink-0">
                 <span class="text-[11px]" style="color: var(--tb-text-muted);">
-                  {{ isDirty ? '存在未保存的修改' : '内容已同步' }}
+                  {{ isDirty ? t('attachments.unsavedChanges') : t('attachments.syncedState') }}
                 </span>
                 <div class="flex items-center gap-2">
                   <button
@@ -142,7 +142,7 @@
                     :disabled="saving || !isDirty"
                     @click="editDraft = textContent"
                   >
-                    还原
+                    {{ t('attachments.revertBtn') }}
                   </button>
                   <button
                     type="button"
@@ -151,7 +151,7 @@
                     @click="saveTextContent"
                   >
                     <Save class="w-3.5 h-3.5" />
-                    <span>{{ saving ? '保存中…' : '保存修改' }}</span>
+                    <span>{{ saving ? t('attachments.savingBtn') : t('attachments.saveChangesBtn') }}</span>
                   </button>
                 </div>
               </div>
@@ -162,14 +162,14 @@
               class="rounded-xl border p-4 sm:p-6 overflow-y-auto"
               style="background: var(--tb-bg); border-color: var(--tb-border);"
             >
-              <MarkdownBlock :content="textContent" empty-text="文档内容为空" />
+              <MarkdownBlock :content="textContent" :empty-text="t('attachments.emptyMarkdown')" />
             </div>
 
             <pre
               v-else
               class="flex-1 rounded-xl border p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words overflow-auto"
               style="background: var(--tb-bg); border-color: var(--tb-border); color: var(--tb-text);"
-            >{{ textContent || '（空文本文件）' }}</pre>
+            >{{ textContent || t('attachments.emptyTextFile') }}</pre>
           </template>
 
           <!-- Image -->
@@ -226,7 +226,7 @@
               class="px-3 py-2 rounded-lg border text-xs shrink-0"
               style="background: var(--tb-warning-soft); border-color: var(--tb-warning); color: var(--tb-warning);"
             >
-              仅展示前 {{ MAX_SHEET_ROWS }} 行（共 {{ sheetTotalRows }} 行），完整数据请下载文件查看。
+              {{ t('attachments.sheetTruncatedNotice', { max: MAX_SHEET_ROWS, total: sheetTotalRows }) }}
             </div>
 
             <div
@@ -234,7 +234,7 @@
               class="flex-1 flex items-center justify-center rounded-xl border py-12 text-xs"
               style="background: var(--tb-bg); border-color: var(--tb-border); color: var(--tb-text-muted);"
             >
-              当前工作表暂无数据
+              {{ t('attachments.emptySheet') }}
             </div>
 
             <div
@@ -257,7 +257,7 @@
                       class="px-3 py-2 border-b border-r text-left font-semibold whitespace-nowrap"
                       style="border-color: var(--tb-border); color: var(--tb-text-secondary);"
                     >
-                      {{ cell === '' ? `列 ${ci + 1}` : cell }}
+                      {{ cell === '' ? t('attachments.columnFallback', { index: ci + 1 }) : cell }}
                     </th>
                   </tr>
                 </thead>
@@ -306,12 +306,12 @@
                 <span v-if="attachment.mime_type"> · {{ attachment.mime_type }}</span>
               </div>
               <p class="text-xs pt-2" style="color: var(--tb-text-secondary);">
-                该文件格式暂不支持在线预览，请下载到本地后使用对应应用打开。
+                {{ t('attachments.unsupportedPreview') }}
               </p>
             </div>
             <a :href="downloadUrl" :download="attachment.filename" class="tb-btn-primary text-xs">
               <Download class="w-4 h-4" />
-              <span>下载文件</span>
+              <span>{{ t('attachments.downloadFileBtn') }}</span>
             </a>
           </div>
         </div>
@@ -323,6 +323,7 @@
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import {
   X,
   Download,
@@ -349,6 +350,7 @@ const props = defineProps({
 
 const emit = defineEmits(['close', 'updated'])
 
+const { t } = useI18n()
 const router = useRouter()
 const { showToast } = useAuth()
 
@@ -445,10 +447,10 @@ async function fetchAttachmentResponse(url) {
   const res = await fetch(url, { credentials: 'same-origin' })
   if (res.status === 401) {
     handleUnauthorized()
-    throw new Error('登录状态已过期，请重新登录')
+    throw new Error(t('attachments.authExpired'))
   }
   if (!res.ok) {
-    let msg = '附件加载失败'
+    let msg = t('attachments.loadFailed')
     try {
       const text = await res.text()
       if (text) {
@@ -537,7 +539,7 @@ async function selectSheet(name) {
     loading.value = true
     await applySheet(name)
   } catch (err) {
-    errorMsg.value = err?.message || '工作表加载失败'
+    errorMsg.value = err?.message || t('attachments.sheetLoadError')
   } finally {
     loading.value = false
   }
@@ -618,7 +620,7 @@ async function loadPreview() {
     }
   } catch (err) {
     if (reqId === activeReqId) {
-      errorMsg.value = err?.message || '无法预览该文件'
+      errorMsg.value = err?.message || t('attachments.previewFailed')
     }
   } finally {
     if (reqId === activeReqId) {
@@ -646,17 +648,17 @@ async function saveTextContent() {
       size_bytes: new Blob([editDraft.value]).size,
     }
     emit('updated', updatedAtt)
-    showToast('文件内容已保存', 'success')
+    showToast(t('attachments.saveContentSuccess'), 'success')
     editMode.value = false
   } catch (err) {
-    showToast(err?.message || '保存文件失败', 'error')
+    showToast(err?.message || t('attachments.saveContentError'), 'error')
   } finally {
     saving.value = false
   }
 }
 
 function onImageError() {
-  errorMsg.value = '图片加载失败，请尝试下载文件查看'
+  errorMsg.value = t('attachments.imageLoadError')
 }
 
 watch(

@@ -1,17 +1,20 @@
 <template>
   <div v-if="renderedHtml" class="tb-markdown" v-html="renderedHtml" />
-  <p v-else class="text-xs italic" style="color: var(--tb-text-muted);">{{ emptyText }}</p>
+  <p v-else class="text-xs italic" style="color: var(--tb-text-muted);">{{ emptyText || t('attachments.emptyContent') }}</p>
 </template>
 
 <script setup>
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Marked } from 'marked'
 import DOMPurify from 'dompurify'
 
 const props = defineProps({
   content: { type: String, default: '' },
-  emptyText: { type: String, default: '暂无内容' },
+  emptyText: { type: String, default: '' },
 })
+
+const { t } = useI18n()
 
 const md = new Marked({
   gfm: true,

@@ -2,9 +2,9 @@
   <div class="space-y-4">
     <div v-if="!hasPermission('team:manage')" class="tb-card p-10 text-center space-y-3">
       <Zap class="w-8 h-8 mx-auto opacity-40" />
-      <div class="text-sm font-semibold">需要管理员权限</div>
-      <p class="text-xs" style="color: var(--tb-text-muted);">自动化规则编排仅对拥有 team:manage 权限的管理员开放。</p>
-      <router-link to="/dashboard" class="tb-btn-ghost">返回总览看板</router-link>
+      <div class="text-sm font-semibold">{{ t('automations.noPermTitle') }}</div>
+      <p class="text-xs" style="color: var(--tb-text-muted);">{{ t('automations.noPermDesc') }}</p>
+      <router-link to="/dashboard" class="tb-btn-ghost">{{ t('automations.backDashboard') }}</router-link>
     </div>
 
     <template v-else>
@@ -12,9 +12,9 @@
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div class="space-y-2">
           <div>
-            <h2 class="text-base font-semibold tracking-tight">自动化规则</h2>
+            <h2 class="text-base font-semibold tracking-tight">{{ t('automations.title') }}</h2>
             <p class="text-xs mt-0.5" style="color: var(--tb-text-muted);">
-              无代码编排「触发器 → 条件 → 动作」流转，自动完成打标、指派、建单与通知推送。
+              {{ t('automations.subtitle') }}
             </p>
           </div>
           <div class="inline-flex p-0.5 rounded-lg border text-xs" style="background: var(--tb-surface); border-color: var(--tb-border);">
@@ -27,7 +27,7 @@
               @click="switchTab('rules')"
             >
               <Zap class="w-3.5 h-3.5" />
-              <span>规则列表</span>
+              <span>{{ t('automations.tabRules') }}</span>
               <span
                 v-if="rules.length > 0"
                 class="font-mono text-[10px] px-1.5 rounded-full"
@@ -43,7 +43,7 @@
               @click="switchTab('runs')"
             >
               <History class="w-3.5 h-3.5" />
-              <span>执行日志</span>
+              <span>{{ t('automations.tabRuns') }}</span>
             </button>
           </div>
         </div>
@@ -56,12 +56,12 @@
             @click="presetsOpen = !presetsOpen"
           >
             <Sparkles class="w-3.5 h-3.5" style="color: var(--tb-accent);" />
-            <span>预设模板</span>
+            <span>{{ t('automations.presetsBtn') }}</span>
             <ChevronUp v-if="presetsOpen" class="w-3.5 h-3.5" />
             <ChevronDown v-else class="w-3.5 h-3.5" />
           </button>
           <button type="button" class="tb-btn-primary shrink-0" @click="openCreate()">
-            <Plus class="w-4 h-4" />新建规则
+            <Plus class="w-4 h-4" />{{ t('automations.createBtn') }}
           </button>
         </div>
       </div>
@@ -77,7 +77,7 @@
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2">
               <Sparkles class="w-4 h-4 shrink-0" style="color: var(--tb-accent);" />
-              <span class="text-xs font-semibold">快速预设模板（点击一键预填创建）</span>
+              <span class="text-xs font-semibold">{{ t('automations.presetsHeading') }}</span>
             </div>
             <button
               v-if="rules.length > 0"
@@ -85,7 +85,7 @@
               class="text-[11px] cursor-pointer hover:underline"
               style="color: var(--tb-text-muted);"
               @click="presetsOpen = false"
-            >收起</button>
+            >{{ t('automations.collapse') }}</button>
           </div>
           <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
             <button
@@ -100,7 +100,7 @@
                 <span
                   class="text-[10px] font-mono px-1.5 py-0.5 rounded shrink-0"
                   style="background: var(--tb-accent-soft); color: var(--tb-accent-text);"
-                >预填</span>
+                >{{ t('automations.prefillBadge') }}</span>
               </div>
               <p class="text-[11px] leading-relaxed" style="color: var(--tb-text-muted);">{{ preset.hint }}</p>
               <div class="flex flex-wrap items-center gap-1 pt-0.5 text-[10px] font-mono">
@@ -117,13 +117,13 @@
         </section>
 
         <div v-if="loadingRules" class="tb-card py-12 text-center text-[13px]" style="color: var(--tb-text-muted);">
-          加载中…
+          {{ t('automations.loading') }}
         </div>
         <div v-else-if="rules.length === 0" class="tb-card py-12 text-center space-y-2.5">
           <Zap class="w-8 h-8 mx-auto opacity-35" />
-          <div class="text-sm font-medium">尚未配置自动化规则</div>
+          <div class="text-sm font-medium">{{ t('automations.emptyTitle') }}</div>
           <p class="text-xs" style="color: var(--tb-text-muted);">
-            可点击上方预设模板快速预填，或点击右上角「+ 新建规则」自由编排。
+            {{ t('automations.emptyDesc') }}
           </p>
         </div>
 
@@ -142,7 +142,7 @@
                     type="button"
                     role="switch"
                     :aria-checked="Boolean(rule.is_active)"
-                    :aria-label="rule.is_active ? '停用规则' : '启用规则'"
+                    :aria-label="rule.is_active ? t('automations.disableAria') : t('automations.enableAria')"
                     class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer"
                     :style="rule.is_active ? 'background: var(--tb-accent);' : 'background: var(--tb-border-strong);'"
                     @click="toggleActive(rule)"
@@ -160,7 +160,7 @@
                     :style="rule.is_active
                       ? 'background: var(--tb-success-soft); color: var(--tb-success);'
                       : 'background: var(--tb-subtle); color: var(--tb-text-muted);'"
-                  >{{ rule.is_active ? '已启用' : '已停用' }}</span>
+                  >{{ rule.is_active ? t('automations.activeBadge') : t('automations.inactiveBadge') }}</span>
 
                   <span
                     class="inline-flex items-center gap-1.5 text-[11px] px-2 py-0.5 rounded-full font-medium"
@@ -189,21 +189,21 @@
                   @click="testRule(rule)"
                 >
                   <Play class="w-3.5 h-3.5" />
-                  {{ testingId === rule.id ? '执行中…' : '测试运行' }}
+                  {{ testingId === rule.id ? t('automations.testing') : t('automations.testRun') }}
                 </button>
                 <button
                   type="button"
                   class="tb-btn-ghost !py-1.5 !px-2.5 text-xs"
                   @click="openEdit(rule)"
                 >
-                  <Pencil class="w-3.5 h-3.5" />编辑
+                  <Pencil class="w-3.5 h-3.5" />{{ t('automations.edit') }}
                 </button>
                 <button
                   type="button"
                   class="tb-btn-danger !py-1.5 !px-2.5 text-xs"
                   @click="removeRule(rule)"
                 >
-                  <Trash2 class="w-3.5 h-3.5" />删除
+                  <Trash2 class="w-3.5 h-3.5" />{{ t('automations.delete') }}
                 </button>
               </div>
             </div>
@@ -213,7 +213,7 @@
               class="flex flex-wrap items-center gap-1.5 px-3 py-2.5 rounded-xl border text-xs"
               style="background: var(--tb-subtle); border-color: var(--tb-border);"
             >
-              <span class="text-[11px]" style="color: var(--tb-text-muted);">当</span>
+              <span class="text-[11px]" style="color: var(--tb-text-muted);">{{ t('automations.flowWhen') }}</span>
               <span
                 class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-medium"
                 style="background: var(--tb-info-soft); color: var(--tb-info);"
@@ -224,12 +224,12 @@
               </span>
 
               <ArrowRight class="w-3.5 h-3.5 shrink-0" style="color: var(--tb-text-muted);" />
-              <span class="text-[11px]" style="color: var(--tb-text-muted);">若</span>
+              <span class="text-[11px]" style="color: var(--tb-text-muted);">{{ t('automations.flowIf') }}</span>
               <span
                 class="inline-flex items-center px-2 py-0.5 rounded-md border font-medium"
                 style="background: var(--tb-surface); border-color: var(--tb-border); color: var(--tb-text-secondary);"
               >
-                {{ rule.conditions?.length ? `${rule.conditions.length} 条条件` : '无附加条件' }}
+                {{ rule.conditions?.length ? t('automations.condCount', { count: rule.conditions.length }) : t('automations.noCond') }}
               </span>
               <span
                 v-for="(cond, idx) in (rule.conditions || []).slice(0, 2)"
@@ -244,7 +244,7 @@
               >+{{ rule.conditions.length - 2 }}</span>
 
               <ArrowRight class="w-3.5 h-3.5 shrink-0" style="color: var(--tb-text-muted);" />
-              <span class="text-[11px]" style="color: var(--tb-text-muted);">执行</span>
+              <span class="text-[11px]" style="color: var(--tb-text-muted);">{{ t('automations.flowThen') }}</span>
               <span
                 v-for="(act, idx) in (rule.actions || [])"
                 :key="idx"
@@ -262,16 +262,16 @@
               style="border-color: var(--tb-border); color: var(--tb-text-muted);"
             >
               <div class="flex flex-wrap items-center gap-2.5">
-                <span>累计触发 <strong class="font-mono tabular-nums" style="color: var(--tb-text-secondary);">{{ rule.run_count ?? 0 }}</strong> 次</span>
+                <span>{{ t('automations.triggeredCountBefore') }} <strong class="font-mono tabular-nums" style="color: var(--tb-text-secondary);">{{ rule.run_count ?? 0 }}</strong> {{ t('automations.triggeredCountAfter') }}</span>
                 <span>·</span>
                 <span class="flex items-center gap-1.5">
-                  <span>最近执行：</span>
+                  <span>{{ t('automations.lastRunLabel') }}</span>
                   <span
                     v-if="rule.last_status"
                     class="px-1.5 py-0.5 rounded text-[11px] font-medium"
                     :style="runStatusStyle(rule.last_status)"
                   >{{ runStatusLabel(rule.last_status) }}</span>
-                  <span v-else>尚未触发</span>
+                  <span v-else>{{ t('automations.neverTriggered') }}</span>
                 </span>
                 <span v-if="rule.last_run_at" class="font-mono text-[11px] tabular-nums">
                   {{ fmtTime(rule.last_run_at) }}
@@ -283,7 +283,7 @@
                 class="text-xs cursor-pointer hover:underline"
                 style="color: var(--tb-accent-text);"
                 @click="viewRuleRuns(rule.id)"
-              >查看执行日志 →</button>
+              >{{ t('automations.viewLogs') }}</button>
             </div>
           </article>
         </div>
@@ -293,13 +293,13 @@
       <template v-else>
         <div class="tb-card p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div class="flex flex-wrap items-center gap-2">
-            <label class="text-xs font-medium shrink-0" style="color: var(--tb-text-secondary);">按规则筛选：</label>
+            <label class="text-xs font-medium shrink-0" style="color: var(--tb-text-secondary);">{{ t('automations.runs.filterLabel') }}</label>
             <select
               v-model.number="runFilterRuleId"
               class="tb-input !w-auto min-w-[200px] !py-1.5 text-xs"
               @change="loadRuns()"
             >
-              <option :value="0">全部规则</option>
+              <option :value="0">{{ t('automations.runs.allRules') }}</option>
               <option v-for="r in rules" :key="r.id" :value="r.id">{{ r.name }}</option>
             </select>
           </div>
@@ -310,24 +310,24 @@
             @click="loadRuns()"
           >
             <RefreshCw class="w-3.5 h-3.5" :class="loadingRuns ? 'animate-spin' : ''" />
-            刷新日志
+            {{ t('automations.runs.refresh') }}
           </button>
         </div>
 
         <div v-if="loadingRuns" class="tb-card py-12 text-center text-[13px]" style="color: var(--tb-text-muted);">
-          加载执行日志中…
+          {{ t('automations.runs.loading') }}
         </div>
         <div v-else-if="runs.length === 0" class="tb-card py-12 text-center space-y-2">
           <History class="w-8 h-8 mx-auto opacity-35" />
-          <div class="text-sm font-medium">暂无自动化执行记录</div>
-          <p class="text-xs" style="color: var(--tb-text-muted);">可在规则列表点击「测试运行」或等待业务事件触发。</p>
+          <div class="text-sm font-medium">{{ t('automations.runs.emptyTitle') }}</div>
+          <p class="text-xs" style="color: var(--tb-text-muted);">{{ t('automations.runs.emptyDesc') }}</p>
         </div>
         <template v-else>
           <!-- Mobile stacked cards -->
           <div class="md:hidden space-y-2.5">
             <article v-for="run in runs" :key="run.id" class="tb-card p-4 space-y-2 text-xs">
               <div class="flex items-center justify-between gap-2">
-                <span class="font-semibold truncate">{{ run.rule_name || `规则 #${run.rule_id}` }}</span>
+                <span class="font-semibold truncate">{{ run.rule_name || t('automations.runs.ruleFallback', { id: run.rule_id }) }}</span>
                 <span class="px-2 py-0.5 rounded-full font-medium shrink-0" :style="runStatusStyle(run.status)">
                   {{ runStatusLabel(run.status) }}
                 </span>
@@ -349,16 +349,16 @@
               <table class="w-full text-[13px] text-left">
                 <thead class="border-b" style="background: var(--tb-subtle); border-color: var(--tb-border); color: var(--tb-text-muted);">
                   <tr>
-                    <th class="px-5 py-3 font-medium">规则名称</th>
-                    <th class="px-5 py-3 font-medium">触发事件</th>
-                    <th class="px-5 py-3 font-medium">结果</th>
-                    <th class="px-5 py-3 font-medium">执行摘要</th>
-                    <th class="px-5 py-3 font-medium">时间 (UTC)</th>
+                    <th class="px-5 py-3 font-medium">{{ t('automations.runs.colRule') }}</th>
+                    <th class="px-5 py-3 font-medium">{{ t('automations.runs.colEvent') }}</th>
+                    <th class="px-5 py-3 font-medium">{{ t('automations.runs.colResult') }}</th>
+                    <th class="px-5 py-3 font-medium">{{ t('automations.runs.colSummary') }}</th>
+                    <th class="px-5 py-3 font-medium">{{ t('automations.runs.colTime') }}</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y" style="border-color: var(--tb-border);">
                   <tr v-for="run in runs" :key="run.id" class="hover:bg-[var(--tb-subtle)] transition-colors">
-                    <td class="px-5 py-3.5 font-medium whitespace-nowrap">{{ run.rule_name || `规则 #${run.rule_id}` }}</td>
+                    <td class="px-5 py-3.5 font-medium whitespace-nowrap">{{ run.rule_name || t('automations.runs.ruleFallback', { id: run.rule_id }) }}</td>
                     <td class="px-5 py-3.5 whitespace-nowrap">
                       <span class="font-mono text-xs px-2 py-0.5 rounded-md" style="background: var(--tb-subtle); color: var(--tb-text-secondary);">
                         {{ run.event_type }}
@@ -385,14 +385,14 @@
       <!-- Visual Rule Editor Drawer -->
       <SlideDrawer
         :open="drawerOpen"
-        subtitle="自动化编排"
-        :title="editingId ? '编辑自动化规则' : '新建自动化规则'"
+        :subtitle="t('automations.drawer.subtitle')"
+        :title="editingId ? t('automations.drawer.editTitle') : t('automations.drawer.createTitle')"
         @close="drawerOpen = false"
       >
         <form class="space-y-5" @submit.prevent="saveRule">
           <!-- Quick preset selector when creating -->
           <div v-if="!editingId" class="space-y-1.5">
-            <div class="text-[11px] font-medium" style="color: var(--tb-text-muted);">快速套用预设模板</div>
+            <div class="text-[11px] font-medium" style="color: var(--tb-text-muted);">{{ t('automations.drawer.quickPresetTitle') }}</div>
             <div class="flex flex-wrap gap-1.5">
               <button
                 v-for="preset in PRESET_TEMPLATES"
@@ -410,20 +410,20 @@
           <!-- Basic Info -->
           <div class="space-y-3">
             <div class="space-y-1">
-              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">规则名称 *</label>
-              <input v-model="form.name" type="text" class="tb-input" placeholder="如：高优任务自动打紧急标签" maxlength="80" required />
+              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('automations.drawer.nameLabel') }}</label>
+              <input v-model="form.name" type="text" class="tb-input" :placeholder="t('automations.drawer.namePlaceholder')" maxlength="80" required />
             </div>
 
             <div class="space-y-1">
-              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">规则说明</label>
-              <input v-model="form.description" type="text" class="tb-input" placeholder="可选，简要描述该规则的业务用途" maxlength="200" />
+              <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('automations.drawer.descLabel') }}</label>
+              <input v-model="form.description" type="text" class="tb-input" :placeholder="t('automations.drawer.descPlaceholder')" maxlength="200" />
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div class="space-y-1">
-                <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">适用空间</label>
+                <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('automations.drawer.spaceLabel') }}</label>
                 <select v-model.number="form.project_id" class="tb-input text-xs">
-                  <option :value="0">全部空间</option>
+                  <option :value="0">{{ t('automations.allSpaces') }}</option>
                   <option v-for="p in selectableProjects" :key="p.id" :value="p.id">
                     {{ p.name }} ({{ p.key_code }})
                   </option>
@@ -433,7 +433,7 @@
                 class="flex items-center justify-between px-3 py-2 rounded-xl border cursor-pointer self-end"
                 style="border-color: var(--tb-border); background: var(--tb-subtle);"
               >
-                <span class="text-xs font-medium">立即启用</span>
+                <span class="text-xs font-medium">{{ t('automations.drawer.enableNow') }}</span>
                 <input v-model="form.is_active" type="checkbox" class="w-4 h-4 accent-indigo-600" />
               </label>
             </div>
@@ -446,7 +446,7 @@
                 class="w-5 h-5 rounded-md text-[11px] font-mono font-semibold flex items-center justify-center"
                 style="background: var(--tb-info-soft); color: var(--tb-info);"
               >1</span>
-              <span class="text-xs font-semibold">触发器（当以下事件发生时）</span>
+              <span class="text-xs font-semibold">{{ t('automations.drawer.step1Title') }}</span>
             </div>
             <select v-model="form.trigger_event" class="tb-input text-xs">
               <option v-for="ev in TRIGGER_OPTIONS" :key="ev.value" :value="ev.value">
@@ -463,18 +463,18 @@
                   class="w-5 h-5 rounded-md text-[11px] font-mono font-semibold flex items-center justify-center"
                   style="background: var(--tb-warning-soft); color: var(--tb-warning);"
                 >2</span>
-                <span class="text-xs font-semibold">条件过滤（AND 逻辑，可选）</span>
+                <span class="text-xs font-semibold">{{ t('automations.drawer.step2Title') }}</span>
               </div>
               <button
                 type="button"
                 class="text-[11px] font-medium px-2 py-1 rounded-md cursor-pointer transition-colors"
                 style="background: var(--tb-surface); border: 1px solid var(--tb-border-strong); color: var(--tb-text-secondary);"
                 @click="addCondition"
-              >+ 添加条件</button>
+              >{{ t('automations.drawer.addCondition') }}</button>
             </div>
 
             <div v-if="form.conditions.length === 0" class="text-[11px] py-1" style="color: var(--tb-text-muted);">
-              未添加条件：只要触发事件发生即会执行下列动作。
+              {{ t('automations.drawer.noCondHint') }}
             </div>
 
             <div v-else class="space-y-2">
@@ -500,7 +500,7 @@
                   type="button"
                   class="p-1.5 rounded-md cursor-pointer hover:bg-[var(--tb-danger-soft)] justify-self-end sm:col-span-1"
                   style="color: var(--tb-danger);"
-                  title="删除条件"
+                  :title="t('automations.drawer.removeCondition')"
                   @click="removeCondition(idx)"
                 >
                   <Trash2 class="w-3.5 h-3.5" />
@@ -509,7 +509,7 @@
             </div>
 
             <div class="text-[11px] leading-relaxed" style="color: var(--tb-text-muted);">
-              常用值提示：priority 可填 <code class="font-mono">high / medium / low</code>，status 可填 <code class="font-mono">todo / doing / done</code>
+              {{ t('automations.drawer.condHintPrefix') }} <code class="font-mono">high / medium / low</code>{{ t('automations.drawer.condHintMid') }} <code class="font-mono">todo / doing / done</code>
             </div>
           </div>
 
@@ -521,14 +521,14 @@
                   class="w-5 h-5 rounded-md text-[11px] font-mono font-semibold flex items-center justify-center"
                   style="background: var(--tb-accent-soft); color: var(--tb-accent-text);"
                 >3</span>
-                <span class="text-xs font-semibold">执行动作（按顺序执行 *）</span>
+                <span class="text-xs font-semibold">{{ t('automations.drawer.step3Title') }}</span>
               </div>
               <button
                 type="button"
                 class="text-[11px] font-medium px-2 py-1 rounded-md cursor-pointer transition-colors"
                 style="background: var(--tb-surface); border: 1px solid var(--tb-border-strong); color: var(--tb-accent-text);"
                 @click="addAction"
-              >+ 添加动作</button>
+              >{{ t('automations.drawer.addAction') }}</button>
             </div>
 
             <div class="space-y-2.5">
@@ -540,7 +540,7 @@
               >
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-[11px] font-mono font-semibold" style="color: var(--tb-text-muted);">
-                    动作 #{{ idx + 1 }}
+                    {{ t('automations.drawer.actionIndex', { index: idx + 1 }) }}
                   </span>
                   <div class="flex items-center gap-1.5 flex-1 max-w-[260px]">
                     <select
@@ -548,14 +548,14 @@
                       class="tb-input !py-1.5 !px-2.5 text-xs"
                       @change="changeActionType(act, $event.target.value)"
                     >
-                      <option v-for="t in ACTION_TYPES" :key="t.value" :value="t.value">{{ t.label }}</option>
+                      <option v-for="actType in ACTION_TYPES" :key="actType.value" :value="actType.value">{{ actType.label }}</option>
                     </select>
                     <button
                       v-if="form.actions.length > 1"
                       type="button"
                       class="p-1.5 rounded-md cursor-pointer hover:bg-[var(--tb-danger-soft)] shrink-0"
                       style="color: var(--tb-danger);"
-                      title="移除动作"
+                      :title="t('automations.drawer.removeAction')"
                       @click="removeAction(idx)"
                     >
                       <Trash2 class="w-3.5 h-3.5" />
@@ -567,49 +567,49 @@
                 <template v-if="act.type === 'notify_user'">
                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div class="space-y-1">
-                      <label class="text-[11px]" style="color: var(--tb-text-muted);">通知对象</label>
+                      <label class="text-[11px]" style="color: var(--tb-text-muted);">{{ t('automations.drawer.notifyTarget') }}</label>
                       <select v-model="act.params.target" class="tb-input !py-1.5 text-xs">
-                        <option value="assignee">负责人 (assignee)</option>
-                        <option value="applicant">申请人 (applicant)</option>
-                        <option value="creator">创建人 (creator)</option>
-                        <option value="user_id">指定成员</option>
+                        <option value="assignee">{{ t('automations.drawer.targetAssignee') }}</option>
+                        <option value="applicant">{{ t('automations.drawer.targetApplicant') }}</option>
+                        <option value="creator">{{ t('automations.drawer.targetCreator') }}</option>
+                        <option value="user_id">{{ t('automations.drawer.targetUser') }}</option>
                       </select>
                     </div>
                     <div v-if="act.params.target === 'user_id'" class="space-y-1">
-                      <label class="text-[11px]" style="color: var(--tb-text-muted);">选择成员 *</label>
+                      <label class="text-[11px]" style="color: var(--tb-text-muted);">{{ t('automations.drawer.selectMemberLabel') }}</label>
                       <select v-model="act.params.user_id" class="tb-input !py-1.5 text-xs">
-                        <option value="">请选择成员</option>
+                        <option value="">{{ t('automations.drawer.selectMemberPlaceholder') }}</option>
                         <option v-for="m in members" :key="m.id" :value="String(m.id)">{{ m.name }}（{{ m.role }}）</option>
                       </select>
                     </div>
                   </div>
                   <div class="space-y-1">
-                    <label class="text-[11px]" style="color: var(--tb-text-muted);">通知标题</label>
-                    <input v-model="act.params.title" type="text" class="tb-input !py-1.5 text-xs" placeholder="如：任务已完成：{{title}}" />
+                    <label class="text-[11px]" style="color: var(--tb-text-muted);">{{ t('automations.drawer.notifyTitleLabel') }}</label>
+                    <input v-model="act.params.title" type="text" class="tb-input !py-1.5 text-xs" :placeholder="t('automations.drawer.notifyTitlePlaceholder', { titleVar: '{{title}}' })" />
                   </div>
                   <div class="space-y-1">
-                    <label class="text-[11px]" style="color: var(--tb-text-muted);">通知内容</label>
-                    <textarea v-model="act.params.body" rows="2" class="tb-input !py-1.5 text-xs resize-none" placeholder="如：{{actor}} 完成了任务" />
+                    <label class="text-[11px]" style="color: var(--tb-text-muted);">{{ t('automations.drawer.notifyBodyLabel') }}</label>
+                    <textarea v-model="act.params.body" rows="2" class="tb-input !py-1.5 text-xs resize-none" :placeholder="t('automations.drawer.notifyBodyPlaceholder', { actorVar: '{{actor}}' })" />
                   </div>
                   <div class="text-[10px]" style="color: var(--tb-text-muted);">
-                    支持变量：<code class="font-mono">&#123;&#123;title&#125;&#125;</code>、<code class="font-mono">&#123;&#123;actor&#125;&#125;</code>、<code class="font-mono">&#123;&#123;event&#125;&#125;</code>
+                    {{ t('automations.drawer.varsHint') }}<code class="font-mono">&#123;&#123;title&#125;&#125;</code>、<code class="font-mono">&#123;&#123;actor&#125;&#125;</code>、<code class="font-mono">&#123;&#123;event&#125;&#125;</code>
                   </div>
                 </template>
 
                 <!-- add_tag -->
                 <template v-else-if="act.type === 'add_tag'">
                   <div class="space-y-1">
-                    <label class="text-[11px]" style="color: var(--tb-text-muted);">标签名称 *</label>
-                    <input v-model="act.params.tag" type="text" class="tb-input !py-1.5 text-xs" placeholder="如：紧急" maxlength="32" />
+                    <label class="text-[11px]" style="color: var(--tb-text-muted);">{{ t('automations.drawer.tagLabel') }}</label>
+                    <input v-model="act.params.tag" type="text" class="tb-input !py-1.5 text-xs" :placeholder="t('automations.drawer.tagPlaceholder')" maxlength="32" />
                   </div>
                 </template>
 
                 <!-- assign_user -->
                 <template v-else-if="act.type === 'assign_user'">
                   <div class="space-y-1">
-                    <label class="text-[11px]" style="color: var(--tb-text-muted);">自动指派给 *</label>
+                    <label class="text-[11px]" style="color: var(--tb-text-muted);">{{ t('automations.drawer.assignToLabel') }}</label>
                     <select v-model="act.params.user_id" class="tb-input !py-1.5 text-xs">
-                      <option value="">请选择成员</option>
+                      <option value="">{{ t('automations.drawer.selectMemberPlaceholder') }}</option>
                       <option v-for="m in members" :key="m.id" :value="String(m.id)">{{ m.name }}（{{ m.role }}）</option>
                     </select>
                   </div>
@@ -618,36 +618,36 @@
                 <!-- create_task -->
                 <template v-else-if="act.type === 'create_task'">
                   <div class="space-y-1">
-                    <label class="text-[11px]" style="color: var(--tb-text-muted);">任务标题 *</label>
-                    <input v-model="act.params.title" type="text" class="tb-input !py-1.5 text-xs" placeholder="如：执行：{{title}}" />
+                    <label class="text-[11px]" style="color: var(--tb-text-muted);">{{ t('automations.drawer.taskTitleLabel') }}</label>
+                    <input v-model="act.params.title" type="text" class="tb-input !py-1.5 text-xs" :placeholder="t('automations.drawer.taskTitlePlaceholder', { titleVar: '{{title}}' })" />
                   </div>
                   <div class="space-y-1">
-                    <label class="text-[11px]" style="color: var(--tb-text-muted);">任务描述</label>
-                    <textarea v-model="act.params.description" rows="2" class="tb-input !py-1.5 text-xs resize-none" placeholder="可选，支持 {{title}} / {{actor}} / {{event}}" />
+                    <label class="text-[11px]" style="color: var(--tb-text-muted);">{{ t('automations.drawer.taskDescLabel') }}</label>
+                    <textarea v-model="act.params.description" rows="2" class="tb-input !py-1.5 text-xs resize-none" :placeholder="t('automations.drawer.taskDescPlaceholder', { titleVar: '{{title}}', actorVar: '{{actor}}', eventVar: '{{event}}' })" />
                   </div>
                   <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <div class="space-y-1">
-                      <label class="text-[11px]" style="color: var(--tb-text-muted);">优先级</label>
+                      <label class="text-[11px]" style="color: var(--tb-text-muted);">{{ t('automations.drawer.priorityLabel') }}</label>
                       <select v-model="act.params.priority" class="tb-input !py-1.5 text-xs">
-                        <option value="high">高 (high)</option>
-                        <option value="medium">中 (medium)</option>
-                        <option value="low">低 (low)</option>
+                        <option value="high">{{ t('automations.drawer.priorityHigh') }}</option>
+                        <option value="medium">{{ t('automations.drawer.priorityMedium') }}</option>
+                        <option value="low">{{ t('automations.drawer.priorityLow') }}</option>
                       </select>
                     </div>
                     <div class="space-y-1">
-                      <label class="text-[11px]" style="color: var(--tb-text-muted);">目标空间</label>
+                      <label class="text-[11px]" style="color: var(--tb-text-muted);">{{ t('automations.drawer.targetSpaceLabel') }}</label>
                       <select v-model="act.params.project_id" class="tb-input !py-1.5 text-xs">
-                        <option value="">跟随触发空间</option>
+                        <option value="">{{ t('automations.drawer.followTriggerSpace') }}</option>
                         <option v-for="p in selectableProjects" :key="p.id" :value="String(p.id)">{{ p.name }}</option>
                       </select>
                     </div>
                     <div class="space-y-1">
-                      <label class="text-[11px]" style="color: var(--tb-text-muted);">指派负责人</label>
+                      <label class="text-[11px]" style="color: var(--tb-text-muted);">{{ t('automations.drawer.assigneeLabel') }}</label>
                       <select v-model="act.params.assignee_id" class="tb-input !py-1.5 text-xs">
-                        <option value="">不自动指派</option>
-                        <option value="applicant">申请人 (applicant)</option>
-                        <option value="assignee">原负责人 (assignee)</option>
-                        <option value="actor">触发操作人 (actor)</option>
+                        <option value="">{{ t('automations.drawer.noAutoAssign') }}</option>
+                        <option value="applicant">{{ t('automations.drawer.assigneeApplicant') }}</option>
+                        <option value="assignee">{{ t('automations.drawer.assigneeOriginal') }}</option>
+                        <option value="actor">{{ t('automations.drawer.assigneeActor') }}</option>
                         <option v-for="m in members" :key="m.id" :value="String(m.id)">{{ m.name }}</option>
                       </select>
                     </div>
@@ -657,15 +657,15 @@
                 <!-- send_webhook -->
                 <template v-else-if="act.type === 'send_webhook'">
                   <div class="space-y-1">
-                    <label class="text-[11px]" style="color: var(--tb-text-muted);">选择 Webhook 端点 *</label>
+                    <label class="text-[11px]" style="color: var(--tb-text-muted);">{{ t('automations.drawer.webhookLabel') }}</label>
                     <select v-model="act.params.webhook_id" class="tb-input !py-1.5 text-xs">
-                      <option value="">请选择 Webhook</option>
+                      <option value="">{{ t('automations.drawer.webhookPlaceholder') }}</option>
                       <option v-for="wh in webhooks" :key="wh.id" :value="String(wh.id)">
-                        {{ wh.name }}{{ wh.is_active ? '' : '（已停用）' }}
+                        {{ wh.name }}{{ wh.is_active ? '' : t('automations.drawer.webhookDisabledSuffix') }}
                       </option>
                     </select>
                     <p v-if="webhooks.length === 0" class="text-[11px]" style="color: var(--tb-warning);">
-                      尚未配置 Webhook，请先前往「Webhook 集成」页面添加。
+                      {{ t('automations.drawer.noWebhooksHint') }}
                     </p>
                   </div>
                 </template>
@@ -679,9 +679,9 @@
         </form>
 
         <template #footer>
-          <button type="button" class="tb-btn-ghost" @click="drawerOpen = false">取消</button>
+          <button type="button" class="tb-btn-ghost" @click="drawerOpen = false">{{ t('automations.drawer.cancel') }}</button>
           <button type="button" class="tb-btn-primary" :disabled="saving" @click="saveRule">
-            {{ saving ? '保存中…' : (editingId ? '保存修改' : '创建规则') }}
+            {{ saving ? t('automations.drawer.saving') : (editingId ? t('automations.drawer.saveEdit') : t('automations.drawer.saveCreate')) }}
           </button>
         </template>
       </SlideDrawer>
@@ -691,6 +691,7 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import {
   Zap, Plus, Play, Pencil, Trash2, RefreshCw, ArrowRight,
   Sparkles, ChevronDown, ChevronUp, History,
@@ -700,71 +701,72 @@ import { apiFetch } from '../api/http'
 import { useAuth } from '../stores/auth'
 import { useProjects } from '../stores/projects'
 
+const { t } = useI18n()
 const { hasPermission, showToast } = useAuth()
 const { projects, visibleProjects, fetchProjects, projectColorHex } = useProjects()
 
-const TRIGGER_OPTIONS = [
-  { value: 'task.created', label: '任务创建' },
-  { value: 'task.updated', label: '任务更新' },
-  { value: 'task.commented', label: '任务评论' },
-  { value: 'flow.created', label: '发起审批' },
-  { value: 'flow.step_approved', label: '节点审批通过' },
-  { value: 'flow.approved', label: '审批全部通过' },
-  { value: 'flow.rejected', label: '审批驳回' },
-  { value: 'project.created', label: '新建空间' },
-]
+const TRIGGER_OPTIONS = computed(() => [
+  { value: 'task.created', label: t('automations.triggers.task_created') },
+  { value: 'task.updated', label: t('automations.triggers.task_updated') },
+  { value: 'task.commented', label: t('automations.triggers.task_commented') },
+  { value: 'flow.created', label: t('automations.triggers.flow_created') },
+  { value: 'flow.step_approved', label: t('automations.triggers.flow_step_approved') },
+  { value: 'flow.approved', label: t('automations.triggers.flow_approved') },
+  { value: 'flow.rejected', label: t('automations.triggers.flow_rejected') },
+  { value: 'project.created', label: t('automations.triggers.project_created') },
+])
 
-const CONDITION_FIELDS = [
-  { value: 'status', label: '状态' },
-  { value: 'priority', label: '优先级' },
-  { value: 'template_name', label: '审批模板' },
-  { value: 'title', label: '标题' },
-  { value: 'tags', label: '标签' },
-]
+const CONDITION_FIELDS = computed(() => [
+  { value: 'status', label: t('automations.fields.status') },
+  { value: 'priority', label: t('automations.fields.priority') },
+  { value: 'template_name', label: t('automations.fields.template_name') },
+  { value: 'title', label: t('automations.fields.title') },
+  { value: 'tags', label: t('automations.fields.tags') },
+])
 
-const CONDITION_OPS = [
-  { value: 'eq', label: '等于' },
-  { value: 'neq', label: '不等于' },
-  { value: 'contains', label: '包含' },
-]
+const CONDITION_OPS = computed(() => [
+  { value: 'eq', label: t('automations.ops.eq') },
+  { value: 'neq', label: t('automations.ops.neq') },
+  { value: 'contains', label: t('automations.ops.contains') },
+])
 
-const ACTION_TYPES = [
-  { value: 'notify_user', label: '发送站内通知' },
-  { value: 'add_tag', label: '任务打标签' },
-  { value: 'assign_user', label: '自动指派成员' },
-  { value: 'create_task', label: '自动创建任务' },
-  { value: 'send_webhook', label: '触发 Webhook' },
-]
+const ACTION_TYPES = computed(() => [
+  { value: 'notify_user', label: t('automations.actions.notify_user') },
+  { value: 'add_tag', label: t('automations.actions.add_tag') },
+  { value: 'assign_user', label: t('automations.actions.assign_user') },
+  { value: 'create_task', label: t('automations.actions.create_task') },
+  { value: 'send_webhook', label: t('automations.actions.send_webhook') },
+])
 
-const PRESET_TEMPLATES = [
+const PRESET_TEMPLATES = computed(() => [
   {
     key: 'urgent-tag',
-    name: '高优任务自动打「紧急」标签',
-    hint: '当新建 high 优先级任务时，自动追加「紧急」标签。',
+    name: t('automations.presets.urgentTagName'),
+    hint: t('automations.presets.urgentTagHint'),
     rule: {
-      name: '高优任务自动打「紧急」标签',
-      description: '当新建高优先级任务时，自动为其添加「紧急」标签',
+      name: t('automations.presets.urgentTagName'),
+      description: t('automations.presets.urgentTagDesc'),
       project_id: 0,
       trigger_event: 'task.created',
       conditions: [{ field: 'priority', op: 'eq', value: 'high' }],
-      actions: [{ type: 'add_tag', params: { tag: '紧急' } }],
+      actions: [{ type: 'add_tag', params: { tag: t('automations.presets.urgentTagValue') } }],
       is_active: true,
     },
   },
   {
     key: 'flow-create-task',
-    name: '审批通过后自动创建执行任务',
-    hint: '「活动审批」全部通过后，自动为申请人生成执行任务。',
+    name: t('automations.presets.flowTaskName'),
+    hint: t('automations.presets.flowTaskHint'),
     rule: {
-      name: '审批通过后自动创建执行任务',
-      description: '「活动审批」全部通过后，自动为申请人创建后续执行任务',
+      name: t('automations.presets.flowTaskName'),
+      description: t('automations.presets.flowTaskDesc'),
       project_id: 0,
       trigger_event: 'flow.approved',
-      conditions: [{ field: 'template_name', op: 'eq', value: '活动审批' }],
+      conditions: [{ field: 'template_name', op: 'eq', value: t('automations.presets.flowTaskTplValue') }],
       actions: [{
         type: 'create_task',
         params: {
-          title: '执行：{{title}}',
+          title: t('automations.presets.flowTaskTitle', { titleVar: '{{title}}' }),
           description: '',
           priority: 'medium',
           project_id: '',
@@ -776,11 +778,11 @@ const PRESET_TEMPLATES = [
   },
   {
     key: 'task-done-notify',
-    name: '任务完成自动触发通知',
-    hint: '任务状态变更为 done 时，向创建人推送站内完成通知。',
+    name: t('automations.presets.doneNotifyName'),
+    hint: t('automations.presets.doneNotifyHint'),
     rule: {
-      name: '任务完成自动触发通知',
-      description: '任务状态更新为已完成时，自动通知任务创建人',
+      name: t('automations.presets.doneNotifyName'),
+      description: t('automations.presets.doneNotifyDesc'),
       project_id: 0,
       trigger_event: 'task.updated',
       conditions: [{ field: 'status', op: 'eq', value: 'done' }],
@@ -789,14 +791,14 @@ const PRESET_TEMPLATES = [
         params: {
           target: 'creator',
           user_id: '',
-          title: '任务已完成：{{title}}',
-          body: '{{actor}} 完成了任务',
+          title: t('automations.presets.doneNotifyTitle', { titleVar: '{{title}}' }),
+          body: t('automations.presets.doneNotifyBody', { actorVar: '{{actor}}' }),
         },
       }],
       is_active: true,
     },
   },
-]
+])
 
 const activeTab = ref('rules')
 const presetsOpen = ref(false)
@@ -861,31 +863,35 @@ function normalizeActionParams(type, rawParams = {}) {
 }
 
 function triggerLabel(ev) {
-  return TRIGGER_OPTIONS.find((t) => t.value === ev)?.label || ev
+  return TRIGGER_OPTIONS.value.find((item) => item.value === ev)?.label || ev
 }
 
 function actionLabel(type) {
-  return ACTION_TYPES.find((a) => a.value === type)?.label || type
+  return ACTION_TYPES.value.find((a) => a.value === type)?.label || type
 }
 
 function opShort(op) {
-  return { eq: '=', neq: '≠', contains: '包含' }[op] || op
+  return { eq: '=', neq: '≠', contains: t('automations.opShortContains') }[op] || op
 }
 
 function actionBrief(act) {
   const p = act.params || {}
   if (act.type === 'add_tag' && p.tag) return p.tag
   if (act.type === 'notify_user') {
-    const targetMap = { assignee: '负责人', applicant: '申请人', creator: '创建人' }
+    const targetMap = {
+      assignee: t('automations.briefTargets.assignee'),
+      applicant: t('automations.briefTargets.applicant'),
+      creator: t('automations.briefTargets.creator'),
+    }
     if (p.target === 'user_id' && p.user_id) {
       const m = members.value.find((u) => String(u.id) === String(p.user_id))
-      return m ? m.name : `用户#${p.user_id}`
+      return m ? m.name : t('automations.briefTargets.userFallback', { id: p.user_id })
     }
     return targetMap[p.target] || p.target || ''
   }
   if (act.type === 'assign_user' && p.user_id) {
     const m = members.value.find((u) => String(u.id) === String(p.user_id))
-    return m ? m.name : `用户#${p.user_id}`
+    return m ? m.name : t('automations.briefTargets.userFallback', { id: p.user_id })
   }
   if (act.type === 'create_task' && p.title) return p.title
   if (act.type === 'send_webhook' && p.webhook_id) {
@@ -896,8 +902,8 @@ function actionBrief(act) {
 }
 
 function projectName(projectId) {
-  if (!projectId || projectId <= 0) return '全部空间'
-  return projects.value.find((p) => p.id === projectId)?.name || `空间 #${projectId}`
+  if (!projectId || projectId <= 0) return t('automations.allSpaces')
+  return projects.value.find((p) => p.id === projectId)?.name || t('automations.spaceFallback', { id: projectId })
 }
 
 function projectColor(projectId) {
@@ -905,8 +911,8 @@ function projectColor(projectId) {
 }
 
 function runStatusLabel(s) {
-  if (s === 'success') return '成功'
-  if (s === 'error') return '失败'
+  if (s === 'success') return t('automations.runs.statusSuccess')
+  if (s === 'error') return t('automations.runs.statusError')
   return s || '-'
 }
 
@@ -917,12 +923,12 @@ function runStatusStyle(s) {
 
 function conditionPlaceholder(field) {
   return {
-    priority: 'high / medium / low',
-    status: 'todo / doing / done',
-    template_name: '如：活动审批',
-    title: '输入标题关键词',
-    tags: '如：紧急',
-  }[field] || '输入匹配值'
+    priority: t('automations.condPlaceholders.priority'),
+    status: t('automations.condPlaceholders.status'),
+    template_name: t('automations.condPlaceholders.template_name'),
+    title: t('automations.condPlaceholders.title'),
+    tags: t('automations.condPlaceholders.tags'),
+  }[field] || t('automations.condPlaceholders.fallback')
 }
 
 function fmtTime(iso) {
@@ -937,7 +943,7 @@ async function loadRules() {
     const res = await apiFetch('/automations')
     rules.value = res.items || []
   } catch (err) {
-    showToast(err.message || '加载自动化规则失败', 'error')
+    showToast(err.message || t('automations.errors.loadRules'), 'error')
   } finally {
     loadingRules.value = false
   }
@@ -951,7 +957,7 @@ async function loadRuns() {
     const res = await apiFetch(`/automations/runs?${q.toString()}`)
     runs.value = res.items || []
   } catch (err) {
-    showToast(err.message || '加载执行日志失败', 'error')
+    showToast(err.message || t('automations.errors.loadRuns'), 'error')
   } finally {
     loadingRuns.value = false
   }
@@ -1041,13 +1047,13 @@ function changeActionType(act, nextType) {
 
 function validateAndSerializeForm() {
   if (!form.name.trim()) {
-    return { error: '请填写规则名称' }
+    return { error: t('automations.errors.nameRequired') }
   }
   if (!form.trigger_event) {
-    return { error: '请选择触发器事件' }
+    return { error: t('automations.errors.triggerRequired') }
   }
   if (form.actions.length === 0) {
-    return { error: '请至少配置一个执行动作' }
+    return { error: t('automations.errors.actionRequired') }
   }
   const actions = []
   for (let i = 0; i < form.actions.length; i++) {
@@ -1057,19 +1063,19 @@ function validateAndSerializeForm() {
       params[k] = v === undefined || v === null ? '' : String(v).trim()
     }
     if (act.type === 'notify_user' && params.target === 'user_id' && !params.user_id) {
-      return { error: `动作 #${i + 1}：请选择要通知的指定成员` }
+      return { error: t('automations.errors.actionNeedUser', { index: i + 1 }) }
     }
     if (act.type === 'add_tag' && !params.tag) {
-      return { error: `动作 #${i + 1}：请填写要添加的标签名称` }
+      return { error: t('automations.errors.actionNeedTag', { index: i + 1 }) }
     }
     if (act.type === 'assign_user' && !params.user_id) {
-      return { error: `动作 #${i + 1}：请选择自动指派的成员` }
+      return { error: t('automations.errors.actionNeedAssign', { index: i + 1 }) }
     }
     if (act.type === 'create_task' && !params.title) {
-      return { error: `动作 #${i + 1}：请填写自动创建任务的标题` }
+      return { error: t('automations.errors.actionNeedTaskTitle', { index: i + 1 }) }
     }
     if (act.type === 'send_webhook' && !params.webhook_id) {
-      return { error: `动作 #${i + 1}：请选择要触发的 Webhook` }
+      return { error: t('automations.errors.actionNeedWebhook', { index: i + 1 }) }
     }
     actions.push({ type: act.type, params })
   }
@@ -1103,15 +1109,15 @@ async function saveRule() {
     if (!editingId.value) {
       const created = await apiFetch('/automations', { method: 'POST', body: payload })
       rules.value.unshift(created)
-      showToast('自动化规则已创建', 'success')
+      showToast(t('automations.toasts.created'), 'success')
     } else {
       const updated = await apiFetch(`/automations/${editingId.value}`, { method: 'PUT', body: payload })
       rules.value = rules.value.map((r) => (r.id === updated.id ? updated : r))
-      showToast('自动化规则已更新', 'success')
+      showToast(t('automations.toasts.updated'), 'success')
     }
     drawerOpen.value = false
   } catch (err) {
-    formErr.value = err.message || '保存失败'
+    formErr.value = err.message || t('automations.errors.saveFailed')
   } finally {
     saving.value = false
   }
@@ -1124,9 +1130,9 @@ async function toggleActive(rule) {
       body: { is_active: !rule.is_active },
     })
     rules.value = rules.value.map((r) => (r.id === updated.id ? updated : r))
-    showToast(updated.is_active ? '规则已启用' : '规则已停用', 'success')
+    showToast(updated.is_active ? t('automations.toasts.enabled') : t('automations.toasts.disabled'), 'success')
   } catch (err) {
-    showToast(err.message || '操作失败', 'error')
+    showToast(err.message || t('automations.errors.opFailed'), 'error')
   }
 }
 
@@ -1140,25 +1146,25 @@ async function testRule(rule) {
       await loadRuns()
     }
     if (run?.status === 'error') {
-      showToast(`测试运行异常：${run.summary || '未知错误'}`, 'error')
+      showToast(t('automations.toasts.testError', { summary: run.summary || t('automations.toasts.unknownError') }), 'error')
     } else {
-      showToast(`测试运行完成：${run?.summary || '已记录执行日志'}`, 'success')
+      showToast(t('automations.toasts.testSuccess', { summary: run?.summary || t('automations.toasts.logRecorded') }), 'success')
     }
   } catch (err) {
-    showToast(err.message || '测试运行失败', 'error')
+    showToast(err.message || t('automations.errors.testFailed'), 'error')
   } finally {
     testingId.value = null
   }
 }
 
 async function removeRule(rule) {
-  if (!confirm(`确定删除自动化规则「${rule.name}」吗？`)) return
+  if (!confirm(t('automations.deleteConfirm', { name: rule.name }))) return
   try {
     await apiFetch(`/automations/${rule.id}`, { method: 'DELETE' })
     rules.value = rules.value.filter((r) => r.id !== rule.id)
-    showToast('规则已删除', 'success')
+    showToast(t('automations.toasts.deleted'), 'success')
   } catch (err) {
-    showToast(err.message || '删除失败', 'error')
+    showToast(err.message || t('automations.errors.deleteFailed'), 'error')
   }
 }
 

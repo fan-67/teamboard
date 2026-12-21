@@ -3,19 +3,19 @@
     <!-- Header -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div>
-        <h2 class="text-base font-semibold tracking-tight">系统后台概览</h2>
+        <h2 class="text-base font-semibold tracking-tight">{{ t('adminOverview.title') }}</h2>
         <p class="text-xs mt-0.5" style="color: var(--tb-text-muted);">
-          查看团队成员、项目空间、审批流程与集成自动化运行状态。
+          {{ t('adminOverview.subtitle') }}
         </p>
       </div>
       <button type="button" class="tb-btn-ghost !py-1.5 !px-3 text-xs self-start sm:self-center" :disabled="loading || backupLoading" @click="refreshAll">
         <RefreshCw class="w-3.5 h-3.5" :class="loading || backupLoading ? 'animate-spin' : ''" />
-        <span>刷新数据</span>
+        <span>{{ t('adminOverview.refresh') }}</span>
       </button>
     </div>
 
     <div v-if="loading && !loaded" class="tb-card py-14 text-center text-[13px]" style="color: var(--tb-text-muted);">
-      加载管理概览数据中…
+      {{ t('adminOverview.loading') }}
     </div>
 
     <template v-else>
@@ -47,7 +47,7 @@
       <!-- Quick Management Entry Cards -->
       <div class="space-y-3">
         <div class="text-xs font-semibold uppercase tracking-wider px-0.5" style="color: var(--tb-text-muted);">
-          管理模块快捷入口
+          {{ t('adminOverview.quickAccessTitle') }}
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           <router-link
@@ -94,13 +94,13 @@
               <Database class="w-4 h-4" />
             </span>
             <div class="min-w-0">
-              <h3 class="text-[14px] font-semibold tracking-tight">数据备份与自动轮转</h3>
+              <h3 class="text-[14px] font-semibold tracking-tight">{{ t('adminOverview.backup.title') }}</h3>
               <p class="text-xs mt-0.5 truncate" style="color: var(--tb-text-muted);">
                 <template v-if="backupLoaded && backupState.supported && backupState.dir">
-                  备份目录：<span class="font-mono">{{ backupState.dir }}</span>
+                  {{ t('adminOverview.backup.dirPrefix') }}<span class="font-mono">{{ backupState.dir }}</span>
                 </template>
                 <template v-else>
-                  支持 SQLite 在线热备份、快照下载与按保留天数自动清理。
+                  {{ t('adminOverview.backup.subtitleFallback') }}
                 </template>
               </p>
             </div>
@@ -128,21 +128,21 @@
             >
               <RefreshCw v-if="creatingBackup" class="w-3.5 h-3.5 animate-spin" />
               <HardDrive v-else class="w-3.5 h-3.5" />
-              <span>{{ creatingBackup ? '备份中…' : '立即热备份' }}</span>
+              <span>{{ creatingBackup ? t('adminOverview.backup.backingUp') : t('adminOverview.backup.backupNow') }}</span>
             </button>
           </div>
         </div>
 
         <div v-if="backupLoading && !backupLoaded" class="py-10 text-center text-xs" style="color: var(--tb-text-muted);">
-          正在读取备份状态…
+          {{ t('adminOverview.backup.loading') }}
         </div>
 
         <div v-else-if="!backupState.supported" class="px-4 py-6 sm:px-5 text-xs" style="color: var(--tb-text-muted);">
-          当前为 {{ backupState.driver || 'PostgreSQL' }} 模式，内置热备份与自动轮转仅适用于 SQLite，请使用 <span class="font-mono">pg_dump</span> 执行数据库备份。
+          {{ t('adminOverview.backup.unsupportedPrefix', { driver: backupState.driver || 'PostgreSQL' }) }} <span class="font-mono">pg_dump</span> {{ t('adminOverview.backup.unsupportedSuffix') }}
         </div>
 
         <div v-else-if="backupState.items.length === 0" class="px-4 py-8 sm:px-5 text-center text-xs" style="color: var(--tb-text-muted);">
-          暂无备份文件，点击「立即热备份」创建第一份快照，系统也会按计划自动备份
+          {{ t('adminOverview.backup.empty') }}
         </div>
 
         <div v-else class="divide-y" style="border-color: var(--tb-border);">
@@ -168,7 +168,7 @@
                 class="tb-btn-ghost !py-1 !px-2.5 text-xs"
               >
                 <Download class="w-3.5 h-3.5" />
-                <span>下载</span>
+                <span>{{ t('adminOverview.backup.download') }}</span>
               </a>
               <button
                 type="button"
@@ -177,7 +177,7 @@
                 @click="deleteBackup(item)"
               >
                 <Trash2 class="w-3.5 h-3.5" />
-                <span>{{ deletingName === item.name ? '删除中…' : '删除' }}</span>
+                <span>{{ deletingName === item.name ? t('adminOverview.backup.deleting') : t('adminOverview.backup.delete') }}</span>
               </button>
             </div>
           </div>
@@ -189,6 +189,7 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import {
   Users, Layers, FileCheck2, KanbanSquare, Zap, BellRing, Webhook, ShieldCheck,
   RefreshCw, ArrowUpRight, Database, HardDrive, Download, Trash2,
@@ -196,6 +197,7 @@ import {
 import { apiFetch } from '../api/http'
 import { useAuth } from '../stores/auth'
 
+const { t } = useI18n()
 const { showToast } = useAuth()
 const loading = ref(false)
 const loaded = ref(false)
@@ -229,36 +231,36 @@ const stats = reactive({
 const statCards = computed(() => [
   {
     key: 'users',
-    label: '成员人数',
+    label: t('adminOverview.stats.usersLabel'),
     value: stats.total_users,
-    sub: `其中 ${stats.active_users} 人账号正常启用`,
+    sub: t('adminOverview.stats.usersSub', { active: stats.active_users }),
     icon: Users,
     iconBg: 'background: var(--tb-accent-soft);',
     iconColor: 'color: var(--tb-accent-text);',
   },
   {
     key: 'projects',
-    label: '项目空间',
+    label: t('adminOverview.stats.projectsLabel'),
     value: stats.total_projects,
-    sub: `共配置 ${stats.total_templates} 个审批模板`,
+    sub: t('adminOverview.stats.projectsSub', { count: stats.total_templates }),
     icon: Layers,
     iconBg: 'background: var(--tb-info-soft);',
     iconColor: 'color: var(--tb-info);',
   },
   {
     key: 'tasks',
-    label: '团队任务总计',
+    label: t('adminOverview.stats.tasksLabel'),
     value: stats.total_tasks,
-    sub: `当前 ${stats.pending_flows} 条待处理审批`,
+    sub: t('adminOverview.stats.tasksSub', { count: stats.pending_flows }),
     icon: KanbanSquare,
     iconBg: 'background: var(--tb-warning-soft);',
     iconColor: 'color: var(--tb-warning);',
   },
   {
     key: 'integrations',
-    label: '自动化与 Webhook',
+    label: t('adminOverview.stats.integrationsLabel'),
     value: stats.total_automations + stats.total_webhooks,
-    sub: `${stats.total_automations} 条规则 · ${stats.total_webhooks} 个端点`,
+    sub: t('adminOverview.stats.integrationsSub', { automations: stats.total_automations, webhooks: stats.total_webhooks }),
     icon: Zap,
     iconBg: 'background: var(--tb-success-soft);',
     iconColor: 'color: var(--tb-success);',
@@ -268,62 +270,62 @@ const statCards = computed(() => [
 const quickEntries = computed(() => [
   {
     to: '/admin/members',
-    title: '成员与权限',
+    title: t('adminOverview.entries.membersTitle'),
     badge: stats.total_users,
-    desc: '创建账号、分配身份与管理后台权限、重置密码与账号启停。',
+    desc: t('adminOverview.entries.membersDesc'),
     icon: Users,
   },
   {
     to: '/admin/templates',
-    title: '审批模板',
+    title: t('adminOverview.entries.templatesTitle'),
     badge: stats.total_templates,
-    desc: '配置固定多级审批链、发起人自选与强制默认抄送人。',
+    desc: t('adminOverview.entries.templatesDesc'),
     icon: FileCheck2,
   },
   {
     to: '/admin/projects',
-    title: '空间管理',
+    title: t('adminOverview.entries.projectsTitle'),
     badge: stats.total_projects,
-    desc: '新建与编辑项目协作空间，设置标识 Key、主题色与归档状态。',
+    desc: t('adminOverview.entries.projectsDesc'),
     icon: Layers,
   },
   {
     to: '/admin/automations',
-    title: '自动化规则',
+    title: t('adminOverview.entries.automationsTitle'),
     badge: stats.total_automations,
-    desc: '编排「触发器 → 条件 → 动作」流转规则并查看执行日志。',
+    desc: t('adminOverview.entries.automationsDesc'),
     icon: Zap,
   },
   {
     to: '/admin/channels',
-    title: '通知渠道',
+    title: t('adminOverview.entries.channelsTitle'),
     badge: stats.total_channels,
-    desc: '配置 SMTP 邮件、QQ 机器人、飞书、钉钉与企业微信多渠道推送。',
+    desc: t('adminOverview.entries.channelsDesc'),
     icon: BellRing,
   },
   {
     to: '/admin/webhooks',
-    title: 'Webhook 集成',
+    title: t('adminOverview.entries.webhooksTitle'),
     badge: stats.total_webhooks,
-    desc: '配置外部事件推送地址与 HMAC-SHA256 签名密钥。',
+    desc: t('adminOverview.entries.webhooksDesc'),
     icon: Webhook,
   },
   {
     to: '/admin/audit',
-    title: '审计日志',
-    desc: '追溯登录、改密、成员变更、任务与审批流等关键操作记录。',
+    title: t('adminOverview.entries.auditTitle'),
+    desc: t('adminOverview.entries.auditDesc'),
     icon: ShieldCheck,
   },
 ])
 
 const backupStatusText = computed(() => {
   if (!backupState.supported) {
-    return '当前为 PostgreSQL 模式，请使用 pg_dump 备份'
+    return t('adminOverview.backup.statusUnsupported')
   }
   if (backupState.enabled) {
-    return `自动备份已开启 · 每 ${backupState.interval_hours} 小时 · 保留 ${backupState.retain_days} 天`
+    return t('adminOverview.backup.statusEnabled', { hours: backupState.interval_hours, days: backupState.retain_days })
   }
-  return `自动备份未开启 · 保留 ${backupState.retain_days} 天`
+  return t('adminOverview.backup.statusDisabled', { days: backupState.retain_days })
 })
 
 const backupStatusStyle = computed(() => {
@@ -375,7 +377,7 @@ async function loadBackups() {
     })
     backupLoaded.value = true
   } catch (err) {
-    showToast(err.message || '加载备份列表失败', 'error')
+    showToast(err.message || t('adminOverview.backup.loadError'), 'error')
   } finally {
     backupLoading.value = false
   }
@@ -386,10 +388,10 @@ async function triggerBackup() {
   creatingBackup.value = true
   try {
     const created = await apiFetch('/admin/backups', { method: 'POST' })
-    showToast(`备份已创建：${created?.name || '快照'}`, 'success')
+    showToast(t('adminOverview.backup.createdToast', { name: created?.name || t('adminOverview.backup.snapshotFallback') }), 'success')
     await loadBackups()
   } catch (err) {
-    showToast(err.message || '创建热备份失败', 'error')
+    showToast(err.message || t('adminOverview.backup.createError'), 'error')
   } finally {
     creatingBackup.value = false
   }
@@ -397,14 +399,14 @@ async function triggerBackup() {
 
 async function deleteBackup(item) {
   if (!item?.name || deletingName.value) return
-  if (!confirm(`确定删除备份文件「${item.name}」吗？该操作不可撤销。`)) return
+  if (!confirm(t('adminOverview.backup.deleteConfirm', { name: item.name }))) return
   deletingName.value = item.name
   try {
     await apiFetch(`/admin/backups/${encodeURIComponent(item.name)}`, { method: 'DELETE' })
     backupState.items = backupState.items.filter((entry) => entry.name !== item.name)
-    showToast('备份文件已删除', 'success')
+    showToast(t('adminOverview.backup.deletedToast'), 'success')
   } catch (err) {
-    showToast(err.message || '删除备份失败', 'error')
+    showToast(err.message || t('adminOverview.backup.deleteError'), 'error')
   } finally {
     deletingName.value = ''
   }
@@ -427,7 +429,7 @@ async function loadStats() {
     })
     loaded.value = true
   } catch (err) {
-    showToast(err.message || '加载管理概览失败', 'error')
+    showToast(err.message || t('adminOverview.loadStatsError'), 'error')
   } finally {
     loading.value = false
   }

@@ -3,21 +3,21 @@
     <!-- Header -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div>
-        <h2 class="text-base font-semibold tracking-tight">项目空间管理</h2>
+        <h2 class="text-base font-semibold tracking-tight">{{ t('projects.title') }}</h2>
         <p class="text-xs mt-0.5" style="color: var(--tb-text-muted);">
-          共 {{ projects.length }} 个空间 · 统一维护项目空间名称、标识 Key、颜色与归档状态。
+          {{ t('projects.subtitle', { count: projects.length }) }}
         </p>
       </div>
       <button type="button" class="tb-btn-primary shrink-0 self-start sm:self-center" @click="openCreate">
-        <Plus class="w-4 h-4" />新建空间
+        <Plus class="w-4 h-4" />{{ t('projects.createBtn') }}
       </button>
     </div>
 
     <div v-if="loading && projects.length === 0" class="tb-card py-12 text-center text-[13px]" style="color: var(--tb-text-muted);">
-      加载项目空间中…
+      {{ t('projects.loading') }}
     </div>
     <div v-else-if="projects.length === 0" class="tb-card py-12 text-center text-[13px]" style="color: var(--tb-text-muted);">
-      暂无项目空间，点击右上角新建
+      {{ t('projects.empty') }}
     </div>
     <div v-else class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
       <article
@@ -43,15 +43,15 @@
                   v-if="p.id === 1"
                   class="text-[11px] px-2 py-0.5 rounded-full font-medium shrink-0"
                   style="background: var(--tb-accent-soft); color: var(--tb-accent-text);"
-                >默认空间</span>
+                >{{ t('projects.defaultBadge') }}</span>
                 <span
                   v-if="p.is_archived"
                   class="text-[11px] px-2 py-0.5 rounded-full font-medium shrink-0"
                   style="background: var(--tb-subtle); color: var(--tb-text-muted);"
-                >已归档</span>
+                >{{ t('projects.archivedBadge') }}</span>
               </div>
               <p class="text-xs leading-relaxed" style="color: var(--tb-text-muted);">
-                {{ p.description || '暂无空间说明' }}
+                {{ p.description || t('projects.noDesc') }}
               </p>
             </div>
           </div>
@@ -63,7 +63,7 @@
             class="tb-btn-ghost !py-1.5 !px-3 text-xs"
             @click="openEdit(p)"
           >
-            <Pencil class="w-3.5 h-3.5" />编辑
+            <Pencil class="w-3.5 h-3.5" />{{ t('projects.edit') }}
           </button>
           <button
             v-if="p.id !== 1"
@@ -71,7 +71,7 @@
             class="tb-btn-ghost !py-1.5 !px-3 text-xs"
             @click="toggleArchive(p)"
           >
-            <Archive class="w-3.5 h-3.5" />{{ p.is_archived ? '取消归档' : '归档' }}
+            <Archive class="w-3.5 h-3.5" />{{ p.is_archived ? t('projects.unarchive') : t('projects.archive') }}
           </button>
           <button
             v-if="p.id !== 1"
@@ -79,7 +79,7 @@
             class="tb-btn-danger !py-1.5 !px-3 text-xs"
             @click="removeSpace(p)"
           >
-            <Trash2 class="w-3.5 h-3.5" />删除
+            <Trash2 class="w-3.5 h-3.5" />{{ t('projects.delete') }}
           </button>
         </div>
       </article>
@@ -88,34 +88,34 @@
     <!-- Create / Edit Space SlideDrawer -->
     <SlideDrawer
       :open="drawerOpen"
-      :subtitle="editingId ? `SPACE-${editingId}` : '新建空间'"
-      :title="editingId ? '编辑项目空间' : '新建项目空间'"
+      :subtitle="editingId ? `SPACE-${editingId}` : t('projects.drawer.newSubtitle')"
+      :title="editingId ? t('projects.drawer.editTitle') : t('projects.drawer.createTitle')"
       @close="drawerOpen = false"
     >
       <form class="space-y-4" @submit.prevent="saveSpace">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div class="space-y-1.5">
             <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">
-              空间名称 <span style="color: var(--tb-danger);">*</span>
+              {{ t('projects.drawer.name') }} <span style="color: var(--tb-danger);">*</span>
             </label>
             <input
               v-model="form.name"
               type="text"
               class="tb-input"
-              placeholder="如：前端重构"
+              :placeholder="t('projects.drawer.namePlaceholder')"
               maxlength="60"
               required
             />
           </div>
           <div class="space-y-1.5">
             <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">
-              标识 Key <span style="color: var(--tb-danger);">*</span>
+              {{ t('projects.drawer.keyCode') }} <span style="color: var(--tb-danger);">*</span>
             </label>
             <input
               v-model="form.key_code"
               type="text"
               class="tb-input font-mono uppercase"
-              placeholder="如：FE"
+              :placeholder="t('projects.drawer.keyCodePlaceholder')"
               maxlength="16"
               required
             />
@@ -123,17 +123,17 @@
         </div>
 
         <div class="space-y-1.5">
-          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">描述</label>
+          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('projects.drawer.description') }}</label>
           <textarea
             v-model="form.description"
             rows="3"
             class="tb-input resize-none"
-            placeholder="可选，简要说明该空间的协作范围"
+            :placeholder="t('projects.drawer.descPlaceholder')"
           />
         </div>
 
         <div class="space-y-2">
-          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">主题标识色</label>
+          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('projects.drawer.colorLabel') }}</label>
           <div class="flex flex-wrap items-center gap-2.5 p-3 rounded-xl border" style="background: var(--tb-subtle); border-color: var(--tb-border);">
             <button
               v-for="c in PROJECT_COLORS"
@@ -146,7 +146,7 @@
               @click="form.color = c.key"
             >
               <span class="w-3 h-3 rounded-full shrink-0" :style="`background: ${c.hex};`" />
-              <span>{{ c.label }}</span>
+              <span>{{ t(`projects.colors.${c.key}`, c.label) }}</span>
             </button>
           </div>
         </div>
@@ -157,9 +157,9 @@
       </form>
 
       <template #footer>
-        <button type="button" class="tb-btn-ghost" @click="drawerOpen = false">取消</button>
+        <button type="button" class="tb-btn-ghost" @click="drawerOpen = false">{{ t('projects.drawer.cancel') }}</button>
         <button type="button" class="tb-btn-primary" :disabled="saving" @click="saveSpace">
-          {{ saving ? '保存中…' : (editingId ? '保存修改' : '创建空间') }}
+          {{ saving ? t('projects.drawer.saving') : (editingId ? t('projects.drawer.saveEdit') : t('projects.drawer.saveCreate')) }}
         </button>
       </template>
     </SlideDrawer>
@@ -168,11 +168,13 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Plus, Pencil, Archive, Trash2 } from 'lucide-vue-next'
 import SlideDrawer from '../components/SlideDrawer.vue'
 import { useProjects, PROJECT_COLORS } from '../stores/projects'
 import { useAuth } from '../stores/auth'
 
+const { t } = useI18n()
 const { showToast } = useAuth()
 const {
   projects, loading, fetchProjects, createProject, updateProject, deleteProject,
@@ -214,7 +216,7 @@ async function saveSpace() {
   const name = form.name.trim()
   const key_code = form.key_code.trim().toUpperCase()
   if (!name || !key_code) {
-    formErr.value = '空间名称和标识 Key 不能为空'
+    formErr.value = t('projects.errors.required')
     return
   }
   saving.value = true
@@ -227,14 +229,14 @@ async function saveSpace() {
     }
     if (editingId.value) {
       await updateProject(editingId.value, payload)
-      showToast('项目空间已更新', 'success')
+      showToast(t('projects.toasts.updated'), 'success')
     } else {
       await createProject(payload)
-      showToast('项目空间已创建', 'success')
+      showToast(t('projects.toasts.created'), 'success')
     }
     drawerOpen.value = false
   } catch (err) {
-    formErr.value = err.message || '保存失败'
+    formErr.value = err.message || t('projects.errors.saveFailed')
   } finally {
     saving.value = false
   }
@@ -243,19 +245,19 @@ async function saveSpace() {
 async function toggleArchive(p) {
   try {
     await updateProject(p.id, { is_archived: !p.is_archived })
-    showToast(p.is_archived ? '已取消归档' : '空间已归档', 'success')
+    showToast(p.is_archived ? t('projects.toasts.unarchived') : t('projects.toasts.archived'), 'success')
   } catch (err) {
-    showToast(err.message || '操作失败', 'error')
+    showToast(err.message || t('projects.errors.opFailed'), 'error')
   }
 }
 
 async function removeSpace(p) {
-  if (!confirm(`确定删除空间「${p.name}」吗？该操作不可撤销。`)) return
+  if (!confirm(t('projects.deleteConfirm', { name: p.name }))) return
   try {
     await deleteProject(p.id)
-    showToast('项目空间已删除', 'success')
+    showToast(t('projects.toasts.deleted'), 'success')
   } catch (err) {
-    showToast(err.message || '删除失败', 'error')
+    showToast(err.message || t('projects.errors.deleteFailed'), 'error')
   }
 }
 

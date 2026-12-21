@@ -26,7 +26,7 @@
           >TB</div>
           <div class="min-w-0">
             <div class="text-[15px] font-semibold tracking-tight leading-tight truncate">TeamBoard</div>
-            <div class="text-[12px] truncate mt-0.5" style="color: var(--tb-text-muted);">团队协作工作台</div>
+            <div class="text-[12px] truncate mt-0.5" style="color: var(--tb-text-muted);">{{ t('shell.brandSubtitle') }}</div>
           </div>
         </router-link>
         <span class="text-[11px] font-mono px-1.5 py-0.5 rounded-md shrink-0" style="background: var(--tb-accent-soft); color: var(--tb-accent-text);">v{{ appVersion || '0.2.2' }}</span>
@@ -47,7 +47,7 @@
                 ? `background: ${projectColorHex(activeProject.color)};`
                 : 'background: var(--tb-text-muted);'"
             />
-            <span class="truncate font-medium">{{ activeProject ? activeProject.name : '全部空间' }}</span>
+            <span class="truncate font-medium">{{ activeProject ? activeProject.name : t('shell.allSpaces') }}</span>
             <span
               v-if="activeProject"
               class="text-[10px] font-mono px-1 py-0.2 rounded shrink-0"
@@ -71,7 +71,7 @@
             >
               <span class="flex items-center gap-2 min-w-0">
                 <span class="w-2 h-2 rounded-full shrink-0" style="background: var(--tb-text-muted);" />
-                <span class="truncate">全部空间</span>
+                <span class="truncate">{{ t('shell.allSpaces') }}</span>
               </span>
               <Check v-if="activeProjectId === 0" class="w-3.5 h-3.5 shrink-0" />
             </button>
@@ -103,14 +103,14 @@
         style="background: var(--tb-surface); color: var(--tb-text-muted); box-shadow: var(--tb-shadow-sm);"
         @click="cmdOpen = true"
       >
-        <span class="flex items-center gap-2 truncate"><Search class="w-4 h-4 shrink-0" /><span>搜索或命令…</span></span>
+        <span class="flex items-center gap-2 truncate"><Search class="w-4 h-4 shrink-0" /><span>{{ t('shell.searchOrCmd') }}</span></span>
         <kbd class="font-mono text-[11px] px-1.5 py-0.5 rounded-md shrink-0" style="background: var(--tb-subtle); color: var(--tb-text-secondary);">⌘K</kbd>
       </button>
 
       <!-- Navigation -->
       <nav class="flex-1 overflow-y-auto space-y-6 text-[13.5px]">
         <div class="space-y-1">
-          <div class="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider" style="color: var(--tb-text-muted);">工作空间</div>
+          <div class="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider" style="color: var(--tb-text-muted);">{{ t('shell.workspaceSection') }}</div>
           <router-link
             v-for="item in workspaceNav"
             :key="item.to"
@@ -146,7 +146,7 @@
         >
           <span class="flex items-center gap-2.5 min-w-0">
             <Shield class="w-4 h-4 shrink-0" />
-            <span class="truncate">管理后台</span>
+            <span class="truncate">{{ t('shell.adminConsole') }}</span>
           </span>
           <ArrowUpRight class="w-3.5 h-3.5 shrink-0 opacity-75" />
         </router-link>
@@ -161,15 +161,15 @@
               style="background: var(--tb-accent);"
             >{{ userInitials }}</div>
             <div class="min-w-0">
-              <div class="text-[13px] font-medium truncate">{{ user?.name || '用户' }}</div>
-              <div class="text-[11px] truncate" style="color: var(--tb-text-muted);">{{ user?.role || '成员' }}</div>
+              <div class="text-[13px] font-medium truncate">{{ user?.name || t('shell.defaultUser') }}</div>
+              <div class="text-[11px] truncate" style="color: var(--tb-text-muted);">{{ user?.role || t('shell.defaultRole') }}</div>
             </div>
           </router-link>
           <button
             type="button"
             class="p-1.5 rounded-lg cursor-pointer transition-colors hover:bg-[var(--tb-subtle)]"
             style="color: var(--tb-text-muted);"
-            title="退出登录"
+            :title="t('shell.logout')"
             @click="onLogout"
           >
             <LogOut class="w-4 h-4" />
@@ -194,13 +194,13 @@
               type="button"
               class="p-2 -ml-1 rounded-xl lg:hidden cursor-pointer hover:bg-[var(--tb-hover)]"
               style="color: var(--tb-text-secondary);"
-              aria-label="打开菜单"
+              :aria-label="t('shell.openMenu')"
               @click="mobileMenuOpen = true"
             >
               <Menu class="w-5 h-5" />
             </button>
             <div class="flex items-center gap-2 min-w-0">
-              <span class="text-[13px] hidden sm:inline" style="color: var(--tb-text-muted);">工作空间</span>
+              <span class="text-[13px] hidden sm:inline" style="color: var(--tb-text-muted);">{{ t('shell.workspaceBreadcrumb') }}</span>
               <span class="text-[13px] hidden sm:inline" style="color: var(--tb-border-strong);">/</span>
               <h1 class="text-[15px] sm:text-base font-semibold tracking-tight truncate">{{ pageTitle }}</h1>
             </div>
@@ -208,12 +208,12 @@
             <select
               v-if="visibleProjects.length > 0"
               :value="activeProjectId"
-              aria-label="切换项目空间"
+              :aria-label="t('shell.switchSpace')"
               class="lg:hidden text-[11px] font-medium px-2 py-1 rounded-lg border max-w-[112px] truncate outline-none"
               style="background: var(--tb-surface); border-color: var(--tb-border); color: var(--tb-text-secondary);"
               @change="setActiveProject(Number($event.target.value))"
             >
-              <option :value="0">全部空间</option>
+              <option :value="0">{{ t('shell.allSpaces') }}</option>
               <option v-for="p in visibleProjects" :key="p.id" :value="p.id">{{ p.name }}</option>
             </select>
           </div>
@@ -224,17 +224,17 @@
               to="/admin/overview"
               class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors hover:opacity-90"
               style="background: var(--tb-accent-soft); border-color: color-mix(in srgb, var(--tb-accent) 28%, transparent); color: var(--tb-accent-text);"
-              title="进入管理后台"
+              :title="t('shell.enterAdmin')"
             >
               <Shield class="w-3.5 h-3.5 shrink-0" />
-              <span class="hidden sm:inline">管理后台</span>
+              <span class="hidden sm:inline">{{ t('shell.adminConsole') }}</span>
             </router-link>
 
             <button
               type="button"
               class="p-2 sm:hidden rounded-xl cursor-pointer hover:bg-[var(--tb-hover)]"
               style="color: var(--tb-text-secondary);"
-              aria-label="搜索"
+              :aria-label="t('common.search')"
               @click="cmdOpen = true"
             >
               <Search class="w-[18px] h-[18px]" />
@@ -246,7 +246,7 @@
                 type="button"
                 class="relative p-2 sm:px-2.5 sm:py-1.5 rounded-xl border cursor-pointer transition-colors hover:bg-[var(--tb-subtle)]"
                 style="background: var(--tb-surface); border-color: var(--tb-border-strong); color: var(--tb-text-secondary);"
-                aria-label="通知中心"
+                :aria-label="t('shell.notificationsTitle')"
                 @click.stop="toggleNotifications"
               >
                 <Bell class="w-4 h-4" />
@@ -265,12 +265,12 @@
                 >
                   <div class="flex items-center justify-between px-4 py-3 border-b" style="border-color: var(--tb-border);">
                     <div class="flex items-center gap-2">
-                      <span class="text-xs font-semibold">通知</span>
+                      <span class="text-xs font-semibold">{{ t('shell.notifications') }}</span>
                       <span
                         v-if="unreadCount > 0"
                         class="text-[10px] font-mono px-1.5 py-0.5 rounded-full"
                         style="background: var(--tb-accent-soft); color: var(--tb-accent-text);"
-                      >{{ unreadCount }} 未读</span>
+                      >{{ t('shell.unreadCount', { count: unreadCount }) }}</span>
                     </div>
                     <button
                       v-if="unreadCount > 0"
@@ -279,16 +279,16 @@
                       style="color: var(--tb-accent-text);"
                       @click="markAllRead"
                     >
-                      <CheckCheck class="w-3.5 h-3.5" />全部已读
+                      <CheckCheck class="w-3.5 h-3.5" />{{ t('shell.markAllRead') }}
                     </button>
                   </div>
 
                   <div class="max-h-[62vh] sm:max-h-[380px] overflow-y-auto divide-y" style="border-color: var(--tb-border);">
                     <div v-if="notifLoading && notifications.length === 0" class="py-10 text-center text-xs" style="color: var(--tb-text-muted);">
-                      加载通知中…
+                      {{ t('shell.loadingNotifications') }}
                     </div>
                     <div v-else-if="notifications.length === 0" class="py-10 text-center text-xs" style="color: var(--tb-text-muted);">
-                      暂无通知消息
+                      {{ t('shell.noNotifications') }}
                     </div>
                     <button
                       v-for="n in notifications"
@@ -316,16 +316,25 @@
             <button
               type="button"
               class="tb-btn-ghost !px-3 !py-1.5 !rounded-xl"
-              :title="isDark ? '切换亮色模式' : '切换暗色模式'"
+              :title="isDark ? t('shell.switchToLight') : t('shell.switchToDark')"
               @click="toggleTheme"
             >
               <Sun v-if="isDark" class="w-4 h-4" />
               <Moon v-else class="w-4 h-4" />
-              <span class="hidden sm:inline text-[13px]">{{ isDark ? '亮色' : '暗色' }}</span>
+              <span class="hidden sm:inline text-[13px]">{{ isDark ? t('shell.light') : t('shell.dark') }}</span>
+            </button>
+            <button
+              type="button"
+              class="tb-btn-ghost !px-2.5 !py-1.5 !rounded-xl"
+              :title="t('shell.switchLanguage')"
+              @click="toggleLocale"
+            >
+              <Languages class="w-4 h-4" />
+              <span class="text-[12px] font-medium">{{ locale === 'zh-CN' ? '中 / EN' : 'EN / 中' }}</span>
             </button>
             <router-link to="/personal" class="tb-btn-ghost !px-3 !py-1.5 !rounded-xl hidden sm:inline-flex">
               <UserCircle class="w-4 h-4" />
-              <span class="text-[13px]">个人设置</span>
+              <span class="text-[13px]">{{ t('shell.personalSettings') }}</span>
             </router-link>
           </div>
         </header>
@@ -343,8 +352,8 @@
             <RefreshCw v-else class="w-3.5 h-3.5 shrink-0 animate-spin" />
             <span>
               {{ !isOnline || sseState === 'offline'
-                ? '当前处于离线状态，恢复网络后将自动同步'
-                : '网络波动，正在重新连接实时同步...' }}
+                ? t('shell.offlineBanner')
+                : t('shell.reconnectingBanner') }}
             </span>
           </div>
         </Transition>
@@ -384,7 +393,7 @@
           @click="mobileMenuOpen = true"
         >
           <Menu class="w-5 h-5" />
-          <span>更多</span>
+          <span>{{ t('common.more') }}</span>
         </button>
       </div>
     </nav>
@@ -401,22 +410,22 @@
         <div class="space-y-1.5">
           <div class="flex items-center gap-2 text-base font-semibold">
             <Lock class="w-4 h-4" style="color: var(--tb-accent);" />
-            <span>首次登录请修改初始密码</span>
+            <span>{{ t('shell.forcePwdTitle') }}</span>
           </div>
-          <p class="text-[13px]" style="color: var(--tb-text-muted);">为了保障账号安全，修改密码后即可正常使用全部功能。</p>
+          <p class="text-[13px]" style="color: var(--tb-text-muted);">{{ t('shell.forcePwdDesc') }}</p>
         </div>
         <form class="space-y-3.5" @submit.prevent="submitForcePwd">
           <div class="space-y-1">
-            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">当前密码</label>
+            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('shell.currentPassword') }}</label>
             <input v-model="oldPwd" type="password" class="tb-input" required />
           </div>
           <div class="space-y-1">
-            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">新密码（至少 6 位）</label>
+            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('shell.newPasswordMin6') }}</label>
             <input v-model="newPwd" type="password" class="tb-input" minlength="6" required />
           </div>
           <p v-if="pwdErr" class="text-xs px-3 py-2 rounded-lg" style="background: var(--tb-danger-soft); color: var(--tb-danger);">{{ pwdErr }}</p>
           <button type="submit" class="tb-btn-primary w-full" :disabled="pwdSaving">
-            {{ pwdSaving ? '提交中…' : '确认修改并继续' }}
+            {{ pwdSaving ? t('common.submitting') : t('shell.submitAndContinue') }}
           </button>
         </form>
       </div>
@@ -438,12 +447,14 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import {
   LayoutDashboard, KanbanSquare, GitPullRequestArrow, CalendarDays, Shield, ArrowUpRight,
-  UserCircle, Search, LogOut, Menu, Sun, Moon, Lock, Bell,
+  UserCircle, Search, LogOut, Menu, Sun, Moon, Languages, Lock, Bell,
   CheckCheck, ChevronsUpDown, Check, WifiOff, RefreshCw,
 } from 'lucide-vue-next'
 import CommandPalette from './CommandPalette.vue'
+import { toggleLocale } from '../i18n'
 import { useAuth } from '../stores/auth'
 import { useTheme } from '../stores/theme'
 import { useRealtime } from '../stores/realtime'
@@ -452,6 +463,7 @@ import { useNotifications } from '../stores/notifications'
 
 const route = useRoute()
 const router = useRouter()
+const { t, locale } = useI18n()
 const { user, todoCount, toast, appVersion, logout, changePassword, refreshTodoCount, showToast } = useAuth()
 const { isDark, toggleTheme } = useTheme()
 const { isOnline, sseState, connect, disconnect, onEvent } = useRealtime()
@@ -481,15 +493,15 @@ const notifMenuRef = ref(null)
 
 let stopRealtime = null
 
-const pageTitle = computed(() => route.meta.title || '工作台')
+const pageTitle = computed(() => (route.meta.titleKey ? t(route.meta.titleKey) : (route.meta.title || t('shell.workspaceFallback'))))
 const userInitials = computed(() => (user.value?.initials || user.value?.name || 'U').slice(0, 2))
 const showNetworkBanner = computed(() => !isOnline.value || sseState.value === 'offline' || sseState.value === 'reconnecting')
 
 const workspaceNav = computed(() => [
-  { to: '/dashboard', label: '总览看板', shortLabel: '总览', icon: LayoutDashboard },
-  { to: '/tasks', label: '任务看板', shortLabel: '看板', icon: KanbanSquare },
-  { to: '/flows', label: '审批中心', shortLabel: '审批', icon: GitPullRequestArrow, badge: todoCount.value },
-  { to: '/calendar', label: '团队日历', shortLabel: '日历', icon: CalendarDays },
+  { to: '/dashboard', label: t('nav.dashboard'), shortLabel: t('nav.dashboardShort'), icon: LayoutDashboard },
+  { to: '/tasks', label: t('nav.tasks'), shortLabel: t('nav.tasksShort'), icon: KanbanSquare },
+  { to: '/flows', label: t('nav.flows'), shortLabel: t('nav.flowsShort'), icon: GitPullRequestArrow, badge: todoCount.value },
+  { to: '/calendar', label: t('nav.calendar'), shortLabel: t('nav.calendarShort'), icon: CalendarDays },
 ])
 const mobileTabs = computed(() => workspaceNav.value)
 
@@ -530,7 +542,7 @@ async function markAllRead() {
   try {
     await markNotificationsRead([])
   } catch (err) {
-    showToast(err.message || '操作失败', 'error')
+    showToast(err.message || t('shell.actionFailed'), 'error')
   }
 }
 
@@ -555,7 +567,7 @@ async function onLogout() {
 async function submitForcePwd() {
   pwdErr.value = ''
   if (newPwd.value.length < 6) {
-    pwdErr.value = '新密码至少 6 位'
+    pwdErr.value = t('shell.newPwdTooShort')
     return
   }
   pwdSaving.value = true
@@ -563,10 +575,10 @@ async function submitForcePwd() {
     await changePassword(oldPwd.value, newPwd.value)
     oldPwd.value = ''
     newPwd.value = ''
-    showToast('密码已更新', 'success')
+    showToast(t('shell.pwdUpdated'), 'success')
     await refreshTodoCount()
   } catch (err) {
-    pwdErr.value = err.message || '修改失败'
+    pwdErr.value = err.message || t('shell.updateFailed')
   } finally {
     pwdSaving.value = false
   }

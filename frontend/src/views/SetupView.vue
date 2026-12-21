@@ -1,14 +1,25 @@
 <template>
   <div class="min-h-screen flex flex-col items-center justify-center p-4 sm:p-6 relative" style="background: var(--tb-bg); color: var(--tb-text);">
-    <button
-      type="button"
-      class="tb-btn-ghost absolute top-4 right-4 !px-2.5 !py-1.5"
-      @click="toggleTheme"
-    >
-      <Sun v-if="isDark" class="w-3.5 h-3.5" />
-      <Moon v-else class="w-3.5 h-3.5" />
-      <span class="text-xs">{{ isDark ? '亮色' : '暗色' }}</span>
-    </button>
+    <div class="absolute top-4 right-4 flex items-center gap-2">
+      <button
+        type="button"
+        class="tb-btn-ghost !px-2.5 !py-1.5"
+        :title="t('shell.switchLanguage')"
+        @click="toggleLocale"
+      >
+        <Languages class="w-3.5 h-3.5" />
+        <span class="text-xs">{{ locale === 'zh-CN' ? '中 / EN' : 'EN / 中' }}</span>
+      </button>
+      <button
+        type="button"
+        class="tb-btn-ghost !px-2.5 !py-1.5"
+        @click="toggleTheme"
+      >
+        <Sun v-if="isDark" class="w-3.5 h-3.5" />
+        <Moon v-else class="w-3.5 h-3.5" />
+        <span class="text-xs">{{ isDark ? t('shell.light') : t('shell.dark') }}</span>
+      </button>
+    </div>
 
     <div class="w-full max-w-[460px] space-y-6 my-8">
       <!-- Brand Header -->
@@ -18,8 +29,8 @@
           style="background: linear-gradient(135deg, var(--tb-accent), var(--tb-accent-hover));"
         >TB</div>
         <div>
-          <h1 class="text-xl font-semibold tracking-tight">初始化 TeamBoard</h1>
-          <p class="text-xs mt-1" style="color: var(--tb-text-muted);">首次启动引导 · 完成基础账号与团队初始化配置</p>
+          <h1 class="text-xl font-semibold tracking-tight">{{ t('auth.setup.title') }}</h1>
+          <p class="text-xs mt-1" style="color: var(--tb-text-muted);">{{ t('auth.setup.subtitle') }}</p>
         </div>
       </div>
 
@@ -33,7 +44,7 @@
         >
           <Check v-if="step > 1" class="w-3.5 h-3.5" />
           <span v-else class="font-mono">1</span>
-          <span>创建管理员</span>
+          <span>{{ t('auth.setup.step1Badge') }}</span>
         </div>
         <div class="w-6 h-px" style="background: var(--tb-border-strong);" />
         <div
@@ -43,42 +54,42 @@
             : 'background: var(--tb-surface); border-color: var(--tb-border); color: var(--tb-text-muted);'"
         >
           <span class="font-mono">2</span>
-          <span>添加成员（可选）</span>
+          <span>{{ t('auth.setup.step2Badge') }}</span>
         </div>
       </div>
 
       <!-- Step 1: Create Initial Admin -->
       <form v-if="step === 1" class="tb-card p-6 space-y-4 shadow-sm" @submit.prevent="submitStep1">
         <div class="space-y-0.5 pb-1 border-b" style="border-color: var(--tb-border);">
-          <h2 class="text-sm font-semibold">步骤 1：创建初始管理员账号</h2>
-          <p class="text-xs" style="color: var(--tb-text-muted);">创建后将自动登录并进入下一步成员配置</p>
+          <h2 class="text-sm font-semibold">{{ t('auth.setup.step1Heading') }}</h2>
+          <p class="text-xs" style="color: var(--tb-text-muted);">{{ t('auth.setup.step1Desc') }}</p>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div class="space-y-1.5">
             <label for="setup-username" class="text-xs font-medium" style="color: var(--tb-text-secondary);">
-              管理员用户名 <span style="color: var(--tb-danger);">*</span>
+              {{ t('auth.setup.adminUsername') }} <span style="color: var(--tb-danger);">*</span>
             </label>
             <input
               id="setup-username"
               v-model="adminForm.username"
               type="text"
               class="tb-input font-mono text-xs"
-              placeholder="3-32位字母/数字/._-"
+              :placeholder="t('auth.setup.adminUsernamePlaceholder')"
               autocomplete="username"
               required
             />
           </div>
           <div class="space-y-1.5">
             <label for="setup-name" class="text-xs font-medium" style="color: var(--tb-text-secondary);">
-              姓名 <span style="color: var(--tb-danger);">*</span>
+              {{ t('auth.setup.fullName') }} <span style="color: var(--tb-danger);">*</span>
             </label>
             <input
               id="setup-name"
               v-model="adminForm.name"
               type="text"
               class="tb-input"
-              placeholder="如：张老师 / 管理员"
+              :placeholder="t('auth.setup.fullNamePlaceholder')"
               maxlength="40"
               required
             />
@@ -86,20 +97,20 @@
         </div>
 
         <div class="space-y-1.5">
-          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">身份</label>
+          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('auth.setup.roleLabel') }}</label>
           <div class="grid grid-cols-2 gap-2.5">
             <button
-              v-for="r in ['系统管理员', '指导老师']"
-              :key="r"
+              v-for="r in adminRoleOptions"
+              :key="r.value"
               type="button"
               class="px-3 py-2 rounded-xl border text-xs font-medium cursor-pointer transition-colors flex items-center justify-center gap-1.5"
-              :style="adminForm.role === r
+              :style="adminForm.role === r.value
                 ? 'background: var(--tb-accent-soft); border-color: var(--tb-accent); color: var(--tb-accent-text);'
                 : 'background: var(--tb-surface); border-color: var(--tb-border-strong); color: var(--tb-text-secondary);'"
-              @click="adminForm.role = r"
+              @click="adminForm.role = r.value"
             >
               <Shield class="w-3.5 h-3.5" />
-              <span>{{ r }}</span>
+              <span>{{ r.label }}</span>
             </button>
           </div>
         </div>
@@ -107,7 +118,7 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div class="space-y-1.5">
             <label for="setup-password" class="text-xs font-medium" style="color: var(--tb-text-secondary);">
-              管理员密码 <span style="color: var(--tb-danger);">*</span>
+              {{ t('auth.setup.adminPassword') }} <span style="color: var(--tb-danger);">*</span>
             </label>
             <div class="relative">
               <input
@@ -115,7 +126,7 @@
                 v-model="adminForm.password"
                 :type="showPwd ? 'text' : 'password'"
                 class="tb-input pr-9"
-                placeholder="至少 8 位"
+                :placeholder="t('auth.setup.passwordMin8Placeholder')"
                 autocomplete="new-password"
                 minlength="8"
                 required
@@ -134,14 +145,14 @@
 
           <div class="space-y-1.5">
             <label for="setup-confirm" class="text-xs font-medium" style="color: var(--tb-text-secondary);">
-              确认密码 <span style="color: var(--tb-danger);">*</span>
+              {{ t('auth.setup.confirmPassword') }} <span style="color: var(--tb-danger);">*</span>
             </label>
             <input
               id="setup-confirm"
               v-model="adminForm.confirmPassword"
               :type="showPwd ? 'text' : 'password'"
               class="tb-input"
-              placeholder="再次输入密码"
+              :placeholder="t('auth.setup.confirmPasswordPlaceholder')"
               autocomplete="new-password"
               minlength="8"
               required
@@ -151,14 +162,14 @@
 
         <div class="space-y-1.5">
           <label for="setup-workspace" class="text-xs font-medium" style="color: var(--tb-text-secondary);">
-            默认工作空间名称 <span class="font-normal" style="color: var(--tb-text-muted);">（可选）</span>
+            {{ t('auth.setup.defaultWorkspace') }} <span class="font-normal" style="color: var(--tb-text-muted);">({{ t('common.optional') }})</span>
           </label>
           <input
             id="setup-workspace"
             v-model="adminForm.workspace_name"
             type="text"
             class="tb-input"
-            placeholder="例如：创新实验室"
+            :placeholder="t('auth.setup.defaultWorkspacePlaceholder')"
             maxlength="60"
           />
         </div>
@@ -171,7 +182,7 @@
         >{{ step1Err }}</p>
 
         <button type="submit" class="tb-btn-primary w-full !py-2.5" :disabled="step1Saving">
-          {{ step1Saving ? '正在初始化…' : '创建管理员并继续' }}
+          {{ step1Saving ? t('auth.setup.initializing') : t('auth.setup.createAdminContinue') }}
         </button>
       </form>
 
@@ -182,37 +193,37 @@
           style="background: var(--tb-success-soft); color: var(--tb-success);"
         >
           <CheckCircle2 class="w-4 h-4 shrink-0" />
-          <span>管理员账号已创建并自动登录</span>
+          <span>{{ t('auth.setup.adminCreatedToast') }}</span>
         </div>
 
         <div class="space-y-0.5">
-          <h2 class="text-sm font-semibold">步骤 2：快速添加首批团队成员（可选）</h2>
-          <p class="text-xs" style="color: var(--tb-text-muted);">可在此批量添加首批成员，也可直接进入工作台或管理后台后再添加。</p>
+          <h2 class="text-sm font-semibold">{{ t('auth.setup.step2Heading') }}</h2>
+          <p class="text-xs" style="color: var(--tb-text-muted);">{{ t('auth.setup.step2Desc') }}</p>
         </div>
 
         <form class="p-4 rounded-xl border space-y-3" style="background: var(--tb-subtle); border-color: var(--tb-border);" @submit.prevent="addMember">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div class="space-y-1">
               <label class="text-[11px] font-medium" style="color: var(--tb-text-secondary);">
-                用户名 <span style="color: var(--tb-danger);">*</span>
+                {{ t('auth.setup.memberUsername') }} <span style="color: var(--tb-danger);">*</span>
               </label>
               <input
                 v-model="memberForm.username"
                 type="text"
                 class="tb-input !py-1.5 text-xs font-mono"
-                placeholder="如：20260001"
+                :placeholder="t('auth.setup.memberUsernamePlaceholder')"
                 required
               />
             </div>
             <div class="space-y-1">
               <label class="text-[11px] font-medium" style="color: var(--tb-text-secondary);">
-                姓名 <span style="color: var(--tb-danger);">*</span>
+                {{ t('auth.setup.fullName') }} <span style="color: var(--tb-danger);">*</span>
               </label>
               <input
                 v-model="memberForm.name"
                 type="text"
                 class="tb-input !py-1.5 text-xs"
-                placeholder="真实姓名"
+                :placeholder="t('auth.setup.memberNamePlaceholder')"
                 required
               />
             </div>
@@ -220,21 +231,21 @@
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div class="space-y-1">
-              <label class="text-[11px] font-medium" style="color: var(--tb-text-secondary);">身份</label>
+              <label class="text-[11px] font-medium" style="color: var(--tb-text-secondary);">{{ t('auth.setup.roleLabel') }}</label>
               <select v-model="memberForm.role" class="tb-input !py-1.5 text-xs">
-                <option value="成员">成员</option>
-                <option value="负责人">负责人</option>
-                <option value="指导老师">指导老师</option>
-                <option value="系统管理员">系统管理员</option>
+                <option value="成员">{{ t('auth.setup.roleMember') }}</option>
+                <option value="负责人">{{ t('auth.setup.roleLead') }}</option>
+                <option value="指导老师">{{ t('auth.setup.roleAdvisor') }}</option>
+                <option value="系统管理员">{{ t('auth.setup.roleAdmin') }}</option>
               </select>
             </div>
             <div class="space-y-1">
-              <label class="text-[11px] font-medium" style="color: var(--tb-text-secondary);">初始密码（可选）</label>
+              <label class="text-[11px] font-medium" style="color: var(--tb-text-secondary);">{{ t('auth.setup.initialPasswordOptional') }}</label>
               <input
                 v-model="memberForm.password"
                 type="text"
                 class="tb-input !py-1.5 text-xs font-mono"
-                placeholder="留空默认 tb@用户名"
+                :placeholder="t('auth.setup.initialPasswordPlaceholder')"
               />
             </div>
           </div>
@@ -248,7 +259,7 @@
           <div class="flex justify-end">
             <button type="submit" class="tb-btn-ghost !py-1.5 !px-3 text-xs" :disabled="memberSaving">
               <UserPlus class="w-3.5 h-3.5" />
-              {{ memberSaving ? '添加中…' : '添加到团队' }}
+              {{ memberSaving ? t('auth.setup.addingMember') : t('auth.setup.addToTeam') }}
             </button>
           </div>
         </form>
@@ -256,7 +267,7 @@
         <!-- Added Members Live List -->
         <div v-if="addedMembers.length > 0" class="space-y-2">
           <div class="text-xs font-medium" style="color: var(--tb-text-secondary);">
-            已添加成员（{{ addedMembers.length }}）
+            {{ t('auth.setup.addedMembersCount', { count: addedMembers.length }) }}
           </div>
           <div class="max-h-44 overflow-y-auto space-y-1.5">
             <div
@@ -286,34 +297,42 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t" style="border-color: var(--tb-border);">
           <button type="button" class="tb-btn-ghost w-full !py-2.5" @click="go('/admin/overview')">
             <Shield class="w-4 h-4" />
-            <span>进入管理后台</span>
+            <span>{{ t('auth.setup.enterAdmin') }}</span>
           </button>
           <button type="button" class="tb-btn-primary w-full !py-2.5" @click="go('/dashboard')">
-            <span>进入协作工作台</span>
+            <span>{{ t('auth.setup.enterWorkspace') }}</span>
             <ArrowRight class="w-4 h-4" />
           </button>
         </div>
       </div>
 
       <p class="text-center text-[11px]" style="color: var(--tb-text-muted);">
-        TeamBoard · 团队协作看板与审批工作台
+        {{ t('auth.setup.footer') }}
       </p>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive } from 'vue'
+import { ref, reactive, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { Sun, Moon, Eye, EyeOff, Check, CheckCircle2, Shield, UserPlus, ArrowRight } from 'lucide-vue-next'
+import { useI18n } from 'vue-i18n'
+import { Sun, Moon, Eye, EyeOff, Check, CheckCircle2, Shield, UserPlus, ArrowRight, Languages } from 'lucide-vue-next'
+import { toggleLocale } from '../i18n'
 import { apiFetch } from '../api/http'
 import { useAuth } from '../stores/auth'
 import { useTheme } from '../stores/theme'
 import { markSystemInitialized } from '../router'
 
 const router = useRouter()
+const { t, locale } = useI18n()
 const { setUser, refreshTodoCount } = useAuth()
 const { isDark, toggleTheme } = useTheme()
+
+const adminRoleOptions = computed(() => [
+  { value: '系统管理员', label: t('auth.setup.roleAdmin') },
+  { value: '指导老师', label: t('auth.setup.roleAdvisor') },
+])
 
 const step = ref(1)
 const showPwd = ref(false)
@@ -346,19 +365,19 @@ async function submitStep1() {
   const username = adminForm.username.trim()
   const name = adminForm.name.trim()
   if (!USERNAME_RE.test(username)) {
-    step1Err.value = '管理员用户名需为 3-32 位字母、数字、点、下划线或短横线'
+    step1Err.value = t('auth.setup.errUsernameRule')
     return
   }
   if (!name) {
-    step1Err.value = '请填写管理员姓名'
+    step1Err.value = t('auth.setup.errNameRequired')
     return
   }
   if (adminForm.password.length < 8) {
-    step1Err.value = '管理员密码至少 8 位'
+    step1Err.value = t('auth.setup.errPwdMin8')
     return
   }
   if (adminForm.password !== adminForm.confirmPassword) {
-    step1Err.value = '两次输入的密码不一致'
+    step1Err.value = t('auth.setup.errPwdMismatch')
     return
   }
 
@@ -384,7 +403,7 @@ async function submitStep1() {
     await refreshTodoCount()
     step.value = 2
   } catch (err) {
-    step1Err.value = err.message || '初始化失败，请检查输入'
+    step1Err.value = err.message || t('auth.setup.errInitFailed')
   } finally {
     step1Saving.value = false
   }
@@ -395,12 +414,12 @@ async function addMember() {
   const username = memberForm.username.trim()
   const name = memberForm.name.trim()
   if (!username || !name) {
-    memberErr.value = '用户名和姓名不能为空'
+    memberErr.value = t('auth.setup.errMemberRequired')
     return
   }
   const pwd = memberForm.password.trim()
   if (pwd && pwd.length < 6) {
-    memberErr.value = '初始密码至少 6 位'
+    memberErr.value = t('auth.setup.errMemberPwdMin6')
     return
   }
 
@@ -422,7 +441,7 @@ async function addMember() {
     }
     Object.assign(memberForm, { username: '', name: '', role: '成员', password: '' })
   } catch (err) {
-    memberErr.value = err.message || '添加成员失败'
+    memberErr.value = err.message || t('auth.setup.errAddMemberFailed')
   } finally {
     memberSaving.value = false
   }
