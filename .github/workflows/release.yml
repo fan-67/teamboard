@@ -35,6 +35,7 @@ jobs:
         working-directory: backend
         run: |
           mkdir -p dist
+          VER="${GITHUB_REF_NAME#v}"
           TARGETS="linux/amd64 linux/arm64 darwin/arm64 windows/amd64"
           for t in $TARGETS; do
             GOOS="${t%/*}"
@@ -42,8 +43,8 @@ jobs:
             EXT=""
             [ "$GOOS" = "windows" ] && EXT=".exe"
             NAME="teamboard-${{ github.ref_name }}-${GOOS}-${GOARCH}"
-            echo "Building $NAME..."
-            CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath -ldflags="-s -w" -o "dist/${NAME}${EXT}" ./cmd/server
+            echo "Building $NAME (version $VER)..."
+            CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath -ldflags="-s -w -X teamboard/internal/httpapi.Version=${VER}" -o "dist/${NAME}${EXT}" ./cmd/server
           done
           (cd dist && sha256sum teamboard-* > SHA256SUMS.txt)
 

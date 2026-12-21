@@ -2,7 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import AppShell from '../components/AppShell.vue'
 import AdminShell from '../components/AdminShell.vue'
 import { apiFetch } from '../api/http'
-import { useAuth } from '../stores/auth'
+import { useAuth, setAppVersion } from '../stores/auth'
 
 let setupChecked = false
 let isInitialized = true
@@ -17,6 +17,7 @@ async function ensureSetupStatus() {
   try {
     const res = await apiFetch('/setup/status')
     isInitialized = Boolean(res?.initialized)
+    if (res?.version) setAppVersion(res.version)
     setupChecked = true
   } catch {
     isInitialized = true

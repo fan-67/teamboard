@@ -2,6 +2,18 @@
 
 All notable changes to **TeamBoard** are documented in this file.
 
+## [v0.2.2] - 2026-12-21
+
+### Fixed
+- **Version Single-Source Alignment**: Converted backend `Version` to a build-time `-ldflags`-injectable `var`, wired automatic Git tag injection in `release.yml` and `deploy/Dockerfile`, and updated `AppShell` / `AdminShell` to display the live runtime version from `/api/setup/status` (eliminating hardcoded `v0.2` badges and stale doc links).
+- **CSV Formula Injection Protection**: Neutralized exported CSV cells starting with `=`, `+`, `-`, `@`, `\t`, or `\r` in `GET /api/export/csv` per OWASP CSV Injection guidelines.
+- **Disabled Approver Edge Cases**:
+  - Rejected creating new approval flows assigned to already-disabled users (`422` / `400`) to prevent dead-on-arrival flows.
+  - Added System Admin fallback override (both API and store transaction level, tagged `[管理员代处理]`) when a flow's current approver is disabled mid-flight, preventing permanent approval deadlocks while keeping active-approver flows strictly protected (`403`).
+
+### Verified
+- Passed 13-case Linux Docker (`0.5C / 128M`, `APP_ENV=production`) Behavioral Stress & Edge-Case Chaos Suite covering 10x `/api/setup/init` race, 20x concurrent approve/reject race, immediate session invalidation on disable, RBAC & fixed-chain anti-tamper, automation loop-bomb guard, SSRF & backup path-traversal defense, CSV injection defense, disabled-approver deadlock recovery, and 60 concurrent SSE + 80 writes + 3 simultaneous `VACUUM INTO` hot backups (0 errors, 4,800/4,800 SSE events delivered).
+
 ## [v0.2.1] - 2026-12-20
 
 ### Added

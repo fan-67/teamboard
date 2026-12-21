@@ -1249,9 +1249,27 @@ func (s *SQLStore) TransitionFlow(ctx context.Context, id, operatorID int64, act
 		return nil, ErrInvalidState
 	}
 
+	canActOnAssignee := func() bool {
+		if !assigneeID.Valid || assigneeID.Int64 == operatorID {
+			return true
+		}
+		// Allow an active system admin to resolve a flow whose current approver was disabled mid-flight.
+		var assigneeActive, operatorAdmin, operatorActive int
+		if err := tx.QueryRowContext(ctx, s.dialect.Rebind("SELECT is_active FROM users WHERE id = ?"), assigneeID.Int64).Scan(&assigneeActive); err != nil {
+			return false
+		}
+		if assigneeActive != 0 {
+			return false
+		}
+		if err := tx.QueryRowContext(ctx, s.dialect.Rebind("SELECT is_admin, is_active FROM users WHERE id = ?"), operatorID).Scan(&operatorAdmin, &operatorActive); err != nil {
+			return false
+		}
+		return operatorAdmin == 1 && operatorActive == 1
+	}
+
 	switch action {
 	case "approve":
-		if assigneeID.Valid && assigneeID.Int64 != operatorID {
+		if !canActOnAssignee() {
 			return nil, ErrInvalidState
 		}
 		if _, err := tx.ExecContext(ctx, s.dialect.Rebind(`
@@ -1314,7 +1332,7 @@ func (s *SQLStore) TransitionFlow(ctx context.Context, id, operatorID int64, act
 			)
 		}
 	case "reject":
-		if assigneeID.Valid && assigneeID.Int64 != operatorID {
+		if !canActOnAssignee() {
 			return nil, ErrInvalidState
 		}
 		if _, err := tx.ExecContext(ctx, s.dialect.Rebind(`

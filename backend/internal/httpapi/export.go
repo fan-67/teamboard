@@ -297,6 +297,17 @@ func (s *Server) handleExportMarkdown(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(b.String()))
 }
 
+func sanitizeCSVCell(s string) string {
+	if s == "" {
+		return s
+	}
+	switch s[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + s
+	}
+	return s
+}
+
 func (s *Server) handleExportCSV(w http.ResponseWriter, r *http.Request) {
 	projectID, ok := parseExportProjectID(r)
 	if !ok {
@@ -332,13 +343,13 @@ func (s *Server) handleExportCSV(w http.ResponseWriter, r *http.Request) {
 		_ = cw.Write([]string{
 			strconv.FormatInt(t.ID, 10),
 			strconv.FormatInt(t.ProjectID, 10),
-			t.Title,
+			sanitizeCSVCell(t.Title),
 			taskStatusLabel(t.Status),
 			taskPriorityLabel(t.Priority),
-			assignee,
+			sanitizeCSVCell(assignee),
 			fmt.Sprintf("%d%%", t.Progress),
 			t.DueDate,
-			strings.Join(t.Tags, "; "),
+			sanitizeCSVCell(strings.Join(t.Tags, "; ")),
 			fmt.Sprintf("%d/%d", t.SubtaskDone, t.SubtaskTotal),
 			strconv.Itoa(t.CommentCount),
 			taskSourceLabel(t.Source),

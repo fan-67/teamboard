@@ -4,6 +4,7 @@ import { apiFetch } from '../api/http'
 const user = ref(null)
 const todoCount = ref(0)
 const initialized = ref(false)
+const appVersion = ref('')
 const toast = ref({
   visible: false,
   message: '',
@@ -120,6 +121,12 @@ export async function changePassword(oldPassword, newPassword) {
   return data
 }
 
+export function setAppVersion(v) {
+  if (typeof v === 'string' && v.trim()) {
+    appVersion.value = v.trim().replace(/^v/i, '')
+  }
+}
+
 export function setUser(nextUser) {
   user.value = nextUser || null
 }
@@ -137,6 +144,7 @@ export function useAuth() {
     todoCount,
     toast,
     initialized,
+    appVersion,
     fetchMe,
     refreshTodoCount,
     login,
@@ -146,5 +154,6 @@ export function useAuth() {
     showToast,
     clearAuthState,
     setUser,
+    setAppVersion,
   }
 }

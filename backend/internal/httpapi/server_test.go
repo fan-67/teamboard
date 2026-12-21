@@ -1629,3 +1629,132 @@ func TestAdminBackupFlow(t *testing.T) {
 		t.Fatalf("expected 404 after delete, got %d", rec.Code)
 	}
 }
+
+func TestEdgeCasesCSVFormulaAndDisabledApprover(t *testing.T) {
+	_, h, _ := newTestServer(t)
+	adminCookie := loginCookie(t, h, "admin", "admin123456")
+
+	// 1. CSV Formula Injection neutralization
+	rec := doJSON(h, "POST", "/api/tasks", map[string]any{
+		"title": "=CMD|' /C calc'!A0",
+		"tags":  []string{"+SUM(1,2)", "-1+1", "@evil"},
+	}, adminCookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create formula task failed: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(h, "GET", "/api/export/csv", nil, adminCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("export csv failed: %d", rec.Code)
+	}
+	csvBody := rec.Body.String()
+	if strings.Contains(csvBody, ",=CMD|") || strings.Contains(csvBody, `,"=CMD|`) {
+		t.Fatalf("CSV formula injection not neutralized in title: %s", csvBody)
+	}
+	if !strings.Contains(csvBody, "'=CMD|") {
+		t.Fatalf("expected leading quote escape for formula title, got: %s", csvBody)
+	}
+
+	// 2. Create two members: applicant & approver
+	createActiveUser := func(username, name, sid string) (int64, *http.Cookie) {
+		r := doJSON(h, "POST", "/api/users", map[string]string{
+			"username": username, "name": name, "role": "成员", "student_id": sid,
+		}, adminCookie)
+		if r.Code != http.StatusCreated {
+			t.Fatalf("create user %s failed: %d %s", username, r.Code, r.Body.String())
+		}
+		var uResp struct {
+			User struct {
+				ID int64 `json:"id"`
+			} `json:"user"`
+		}
+		_ = json.Unmarshal(r.Body.Bytes(), &uResp)
+		c := loginCookie(t, h, username, "tb@"+sid)
+		r = doJSON(h, "POST", "/api/users/change-password", map[string]string{
+			"old_password": "tb@" + sid, "new_password": "StrongUser!123",
+		}, c)
+		if r.Code != http.StatusOK {
+			t.Fatalf("change pwd failed: %d", r.Code)
+		}
+		for _, ck := range r.Result().Cookies() {
+			if ck.Name == auth.SessionCookieName {
+				c = ck
+			}
+		}
+		return uResp.User.ID, c
+	}
+
+	_, applicantCookie := createActiveUser("edge_app", "发起人", "20269901")
+	approverID, approverCookie := createActiveUser("edge_appr", "审批人", "20269902")
+
+	// Find a custom template
+	rec = doJSON(h, "GET", "/api/flows/templates", nil, applicantCookie)
+	var tplResp struct {
+		Items []struct {
+			ID           int64  `json:"id"`
+			ApprovalMode string `json:"approval_mode"`
+		} `json:"items"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &tplResp)
+	var customTplID int64
+	for _, tpl := range tplResp.Items {
+		if tpl.ApprovalMode != "fixed" {
+			customTplID = tpl.ID
+			break
+		}
+	}
+	if customTplID == 0 {
+		t.Fatal("no custom template found")
+	}
+
+	// Create flow assigned to active approver
+	rec = doJSON(h, "POST", "/api/flows/instances", map[string]any{
+		"template_id":  customTplID,
+		"approver_ids": []int64{approverID},
+		"form_data":    map[string]any{"title": "Mid-flight disable test"},
+	}, applicantCookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create flow failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var flowResp struct {
+		ID int64 `json:"id"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &flowResp)
+
+	// While approver is still active, admin cannot override
+	if rec := doJSON(h, "POST", fmt.Sprintf("/api/flows/instances/%d/approve", flowResp.ID), map[string]string{"comment": "early"}, adminCookie); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 when approver is still active, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Disable approver mid-flight
+	if rec := doJSON(h, "PUT", fmt.Sprintf("/api/users/%d", approverID), map[string]any{"is_active": false}, adminCookie); rec.Code != http.StatusOK {
+		t.Fatalf("disable approver failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Disabled approver's session is immediately invalid
+	if rec := doJSON(h, "GET", "/api/tasks", nil, approverCookie); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for disabled user, got %d", rec.Code)
+	}
+
+	// New flow assigned to disabled approver is rejected
+	if rec := doJSON(h, "POST", "/api/flows/instances", map[string]any{
+		"template_id":  customTplID,
+		"approver_ids": []int64{approverID},
+		"form_data":    map[string]any{"title": "Should fail"},
+	}, applicantCookie); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 when assigning disabled approver, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Admin can now step in and approve the stuck flow
+	rec = doJSON(h, "POST", fmt.Sprintf("/api/flows/instances/%d/approve", flowResp.ID), map[string]string{"comment": "接管审批"}, adminCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for admin fallback on disabled approver, got %d %s", rec.Code, rec.Body.String())
+	}
+	var approvedDetail struct {
+		Status string `json:"status"`
+		Remark string `json:"remark"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &approvedDetail)
+	if approvedDetail.Status != "approved" || !strings.Contains(approvedDetail.Remark, "[管理员代处理]") {
+		t.Fatalf("unexpected fallback result: %+v", approvedDetail)
+	}
+}

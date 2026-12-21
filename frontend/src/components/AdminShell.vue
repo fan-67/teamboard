@@ -27,6 +27,7 @@
           <div class="min-w-0">
             <div class="flex items-center gap-1.5">
               <span class="text-[15px] font-semibold tracking-tight leading-tight truncate">TeamBoard</span>
+              <span class="text-[10px] font-mono px-1 py-0.5 rounded" style="background: var(--tb-subtle); color: var(--tb-text-muted);">v{{ appVersion || '0.2.2' }}</span>
             </div>
             <div class="text-[11px] truncate mt-0.5" style="color: var(--tb-text-muted);">系统管理与安全控制台</div>
           </div>
@@ -297,7 +298,7 @@ import { useNotifications } from '../stores/notifications'
 
 const route = useRoute()
 const router = useRouter()
-const { user, toast, logout, changePassword, refreshTodoCount, showToast } = useAuth()
+const { user, toast, appVersion, logout, changePassword, refreshTodoCount, showToast } = useAuth()
 const { isDark, toggleTheme } = useTheme()
 const { isOnline, sseState, connect, disconnect, onEvent } = useRealtime()
 const { fetchProjects, resetProjects } = useProjects()

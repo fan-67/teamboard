@@ -29,7 +29,7 @@
             <div class="text-[12px] truncate mt-0.5" style="color: var(--tb-text-muted);">团队协作工作台</div>
           </div>
         </router-link>
-        <span class="text-[11px] font-mono px-1.5 py-0.5 rounded-md" style="background: var(--tb-accent-soft); color: var(--tb-accent-text);">v0.2</span>
+        <span class="text-[11px] font-mono px-1.5 py-0.5 rounded-md shrink-0" style="background: var(--tb-accent-soft); color: var(--tb-accent-text);">v{{ appVersion || '0.2.2' }}</span>
       </div>
 
       <!-- Subtle Space Switcher -->
@@ -452,7 +452,7 @@ import { useNotifications } from '../stores/notifications'
 
 const route = useRoute()
 const router = useRouter()
-const { user, todoCount, toast, logout, changePassword, refreshTodoCount, showToast } = useAuth()
+const { user, todoCount, toast, appVersion, logout, changePassword, refreshTodoCount, showToast } = useAuth()
 const { isDark, toggleTheme } = useTheme()
 const { isOnline, sseState, connect, disconnect, onEvent } = useRealtime()
 const {

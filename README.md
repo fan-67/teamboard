@@ -103,9 +103,10 @@ flowchart LR
 从 [Releases](../../releases) 下载对应平台产物（`linux-amd64` / `linux-arm64` / `darwin-arm64` / `windows-amd64`）并校验 `SHA256SUMS.txt`：
 
 ```bash
-chmod +x teamboard-v0.2.0-linux-amd64
+VERSION=v0.2.2
+chmod +x "teamboard-${VERSION}-linux-amd64"
 # 生产环境请配置强随机 SECRET_KEY（>=32 字符）
-APP_ENV=production SECRET_KEY="$(openssl rand -hex 32)" ./teamboard-v0.2.0-linux-amd64 serve
+APP_ENV=production SECRET_KEY="$(openssl rand -hex 32)" "./teamboard-${VERSION}-linux-amd64" serve
 ```
 
 启动后浏览器访问 `http://<你的服务器>:8000`，将自动进入 **`/setup` 初始化向导** 创建首个系统管理员。

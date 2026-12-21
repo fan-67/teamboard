@@ -560,8 +560,9 @@ func (s *Server) handleCreateFlowInstance(w http.ResponseWriter, r *http.Request
 				writeError(w, http.StatusBadRequest, "模板审批人配置无效")
 				return
 			}
-			if _, err := s.Store.GetUserByID(r.Context(), aid); err != nil {
-				writeError(w, http.StatusBadRequest, "模板配置的审批人不存在")
+			u, err := s.Store.GetUserByID(r.Context(), aid)
+			if err != nil || !u.IsActive {
+				writeError(w, http.StatusBadRequest, "模板配置的审批人不存在或已停用")
 				return
 			}
 		}
@@ -592,8 +593,9 @@ func (s *Server) handleCreateFlowInstance(w http.ResponseWriter, r *http.Request
 				writeError(w, http.StatusUnprocessableEntity, "无效的审批人 ID")
 				return
 			}
-			if _, err := s.Store.GetUserByID(r.Context(), aid); err != nil {
-				writeError(w, http.StatusUnprocessableEntity, "审批人不存在")
+			u, err := s.Store.GetUserByID(r.Context(), aid)
+			if err != nil || !u.IsActive {
+				writeError(w, http.StatusUnprocessableEntity, "审批人不存在或已停用")
 				return
 			}
 		}
@@ -601,8 +603,9 @@ func (s *Server) handleCreateFlowInstance(w http.ResponseWriter, r *http.Request
 			first := approverIDs[0]
 			assigneeID = &first
 		} else if assigneeID != nil {
-			if _, err := s.Store.GetUserByID(r.Context(), *assigneeID); err != nil {
-				writeError(w, http.StatusUnprocessableEntity, "审批人/负责人不存在")
+			u, err := s.Store.GetUserByID(r.Context(), *assigneeID)
+			if err != nil || !u.IsActive {
+				writeError(w, http.StatusUnprocessableEntity, "审批人/负责人不存在或已停用")
 				return
 			}
 			approverIDs = []int64{*assigneeID}
@@ -766,6 +769,7 @@ func (s *Server) handleFlowAction(action string) http.HandlerFunc {
 			return
 		}
 		cur := auth.CurrentUser(r.Context())
+		adminFallback := false
 		if action == "cancel" {
 			if detail.ApplicantID != cur.ID {
 				writeError(w, http.StatusForbidden, "仅发起人可撤销申请")
@@ -773,8 +777,16 @@ func (s *Server) handleFlowAction(action string) http.HandlerFunc {
 			}
 		} else {
 			if detail.AssigneeID == nil || *detail.AssigneeID != cur.ID {
-				writeError(w, http.StatusForbidden, "仅当前审批人/负责人可操作")
-				return
+				// Allow System Admin to resolve a pending flow if the assigned approver has been disabled mid-flight.
+				if cur.IsAdmin && detail.AssigneeID != nil {
+					if assigneeUser, uErr := s.Store.GetUserByID(r.Context(), *detail.AssigneeID); uErr == nil && !assigneeUser.IsActive {
+						adminFallback = true
+					}
+				}
+				if !adminFallback {
+					writeError(w, http.StatusForbidden, "仅当前审批人/负责人可操作")
+					return
+				}
 			}
 		}
 		var req flowCommentReq
@@ -782,6 +794,13 @@ func (s *Server) handleFlowAction(action string) http.HandlerFunc {
 		comment := strings.TrimSpace(req.Comment)
 		if comment == "" {
 			comment = strings.TrimSpace(req.Remark)
+		}
+		if adminFallback && !strings.HasPrefix(comment, "[管理员代处理]") {
+			if comment == "" {
+				comment = "[管理员代处理] 原审批人已停用"
+			} else {
+				comment = "[管理员代处理] " + comment
+			}
 		}
 		updated, err := s.Store.TransitionFlow(r.Context(), id, cur.ID, action, comment)
 		if err != nil {

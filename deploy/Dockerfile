@@ -13,7 +13,8 @@ COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
 COPY --from=frontend-builder /app/backend/internal/web/dist ./internal/web/dist
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/teamboard ./cmd/server
+ARG APP_VERSION=0.2.2
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -X teamboard/internal/httpapi.Version=${APP_VERSION}" -o /out/teamboard ./cmd/server
 
 # Stage 3: Minimal runtime image
 FROM alpine:3.21
