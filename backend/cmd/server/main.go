@@ -76,9 +76,15 @@ func main() {
 		}
 		logger.Info("backup completed", "dest", dest)
 		return
+	case "seed-demo":
+		if err := seedDemoData(ctx, st, logger); err != nil {
+			logger.Error("seed-demo failed", "err", err)
+			os.Exit(1)
+		}
+		return
 	case "serve":
 	default:
-		fmt.Fprintf(os.Stderr, "usage: %s [serve|init|backup <dest>|version]\n", os.Args[0])
+		fmt.Fprintf(os.Stderr, "usage: %s [serve|init|backup <dest>|seed-demo|version]\n", os.Args[0])
 		os.Exit(1)
 	}
 

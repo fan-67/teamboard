@@ -1,5 +1,7 @@
 # TeamBoard
 
+**简体中文** | [English](README.en.md)
+
 轻量级、单二进制、Linux 优先、多数据库可扩展的开源团队协作、任务白板与审批工作台（**Go `chi/v5` + Vue 3 + Tailwind v4 + SQLite / PostgreSQL**）。
 
 > **单二进制 ~20 MB** · **Linux Docker 镜像仅 44.8 MB** · **实测内存占用 ~16 MiB** · **零外部运行时依赖（`CGO_ENABLED=0`）**
@@ -98,7 +100,29 @@ flowchart LR
 
 ## 快速部署（Linux 优先）
 
-### 方式一：下载 Release 单二进制（最简）
+### 方式一：一条命令跑起多架构 Docker 镜像（GHCR，最快）
+
+官方 Release 同步发布 `linux/amd64` 与 `linux/arm64` 多架构镜像，无需拉源码即可启动：
+
+```bash
+docker run -d --name teamboard --restart unless-stopped \
+  -p 8000:8000 \
+  -v teamboard_data:/app/data \
+  -v teamboard_backups:/app/backups \
+  -e APP_ENV=production \
+  -e COOKIE_SECURE=false \
+  -e SECRET_KEY="$(openssl rand -hex 32)" \
+  ghcr.io/fan-67/teamboard:latest
+```
+
+> 生产环境挂 HTTPS 反代（Caddy/Nginx）时请去掉 `-e COOKIE_SECURE=false`（默认启用 `Secure` Cookie）。
+> 想快速体验带完整演示数据的看板，可在首次空库时运行一次性初始化命令：
+> ```bash
+> docker exec teamboard teamboard seed-demo
+> ```
+> （仅用于本地体验；若数据库已有用户，命令会自动安全跳过。）
+
+### 方式二：下载 Release 单二进制
 
 从 [Releases](../../releases) 下载对应平台产物（`linux-amd64` / `linux-arm64` / `darwin-arm64` / `windows-amd64`）并校验 `SHA256SUMS.txt`：
 
@@ -111,7 +135,7 @@ APP_ENV=production SECRET_KEY="$(openssl rand -hex 32)" "./teamboard-${VERSION}-
 
 启动后浏览器访问 `http://<你的服务器>:8000`，将自动进入 **`/setup` 初始化向导** 创建首个系统管理员。
 
-### 方式二：Linux Docker Compose（推荐生产使用）
+### 方式三：Linux Docker Compose（SQLite / PostgreSQL 17）
 
 ```bash
 # 1. SQLite 模式（单容器开箱即用）
@@ -127,12 +151,15 @@ docker compose -f deploy/docker-compose.yml --profile postgres up -d --build
 
 > 完整 Linux 生产部署（`systemd` 安全加固、Caddy 自动 HTTPS、Nginx SSE 反代与 SQLite/PG 灾难恢复）见 [deploy/DEPLOYMENT.md](deploy/DEPLOYMENT.md)。
 
-### 方式三：源码构建与运维命令
+### 方式四：源码构建与运维命令
 
 ```bash
 # 构建前端并编译 Go 单二进制
 npm --prefix frontend ci && npm --prefix frontend run build
 cd backend && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/teamboard ./cmd/server
+
+# （可选）本地体验一键灌入演示数据（空库生效，不覆盖已有数据）
+./bin/teamboard seed-demo
 
 # SQLite 在线热备份（VACUUM INTO，无需停服）
 ./bin/teamboard backup backups/teamboard-$(date +%F).db
@@ -145,7 +172,7 @@ cd backend && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/teamboard
 ```text
 teamboard/
 ├── backend/
-│   ├── cmd/server/main.go        # 入口（serve / init / backup / version）
+│   ├── cmd/server/main.go        # 入口（serve / init / backup / seed-demo / version）
 │   └── internal/
 │       ├── config/               # 环境变量与生产强校验
 │       ├── store/                # 多数据库接缝 + SQLite/PG 实现 + 内嵌迁移 (001~004)
@@ -164,9 +191,9 @@ teamboard/
 
 ## Roadmap（v0.3.0 规划）
 
-- [ ] 内置飞书 / 钉钉 / 企业微信通知渠道插件（基于 `internal/notify.Notifier` 接缝）
-- [ ] 任务附件上传与预览
-- [ ] 日历 / 时间轴视图
+- [ ] 统一通知渠道抽象层（优先 **SMTP 邮件** + **OneBot v11 QQ 机器人**，兼容飞书 / 钉钉 / 企业微信）
+- [ ] 任务/审批轻量附件上传与安全 Markdown 预览渲染
+- [ ] 团队日历视图（任务截止期 + 会议时间协调投票）
 
 ---
 
