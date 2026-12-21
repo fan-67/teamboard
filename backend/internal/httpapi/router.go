@@ -24,7 +24,7 @@ import (
 )
 
 // Version is overridden at build time via -ldflags "-X teamboard/internal/httpapi.Version=..."
-var Version = "0.2.2"
+var Version = "0.2.3"
 
 // Server holds shared dependencies for HTTP handlers.
 type Server struct {

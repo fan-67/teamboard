@@ -127,7 +127,7 @@ docker run -d --name teamboard --restart unless-stopped \
 从 [Releases](../../releases) 下载对应平台产物（`linux-amd64` / `linux-arm64` / `darwin-arm64` / `windows-amd64`）并校验 `SHA256SUMS.txt`：
 
 ```bash
-VERSION=v0.2.2
+VERSION=v0.2.3
 chmod +x "teamboard-${VERSION}-linux-amd64"
 # 生产环境请配置强随机 SECRET_KEY（>=32 字符）
 APP_ENV=production SECRET_KEY="$(openssl rand -hex 32)" "./teamboard-${VERSION}-linux-amd64" serve

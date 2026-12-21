@@ -2,6 +2,13 @@
 
 All notable changes to **TeamBoard** are documented in this file.
 
+## [v0.2.3] - 2026-12-21
+
+### Added
+- **Multi-Arch GHCR Container Publishing**: Release workflow now builds and pushes `linux/amd64` and `linux/arm64` images to `ghcr.io/fan-67/teamboard:latest` and version tags for 1-line `docker run` deployment.
+- **One-Command Demo Seeding (`teamboard seed-demo`)**: Idempotent CLI command to populate a fresh database with sample spaces, roles, tasks, subtasks, comments, approval flows, and an automation rule (strict no-op if users already exist).
+- **Bilingual Documentation**: Added `README.en.md` and top-level language switcher.
+
 ## [v0.2.2] - 2026-12-21
 
 ### Fixed

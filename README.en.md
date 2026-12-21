@@ -71,7 +71,7 @@ docker run -d --name teamboard --restart unless-stopped \
 Download from [Releases](../../releases) (`linux-amd64`, `linux-arm64`, `darwin-arm64`, `windows-amd64`):
 
 ```bash
-VERSION=v0.2.2
+VERSION=v0.2.3
 chmod +x "teamboard-${VERSION}-linux-amd64"
 APP_ENV=production SECRET_KEY="$(openssl rand -hex 32)" "./teamboard-${VERSION}-linux-amd64" serve
 ```
