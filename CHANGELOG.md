@@ -2,6 +2,11 @@
 
 All notable changes to **TeamBoard** are documented in this file.
 
+## [v0.3.1] - 2026-12-21
+
+### Security
+- **Zero-Vulnerability Spreadsheet Preview**: Replaced `xlsx` (affected by high-severity Prototype Pollution & ReDoS advisories GHSA-4r6h-8v6p-xvw6 / GHSA-5pgg-2g8v-p4x9) with `read-excel-file/browser` (0 vulnerabilities, ~7x smaller lazy chunk: 21 kB vs 143 kB gzip) and a built-in zero-dependency RFC 4180 CSV parser.
+
 ## [v0.3.0] - 2026-12-21
 
 ### Added
