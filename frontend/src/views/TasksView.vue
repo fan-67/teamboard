@@ -19,15 +19,29 @@
           <button
             type="button"
             class="px-3 py-1 rounded-lg cursor-pointer transition-colors"
-            :style="viewMode === 'kanban' ? 'background: var(--tb-accent-soft); color: var(--tb-accent-text); font-weight: 500;' : 'color: var(--tb-text-muted);'"
-            @click="viewMode = 'kanban'"
-          >{{ t('tasks.viewKanban') }}</button>
+            :style="scopeFilter === 'all' ? 'background: var(--tb-accent-soft); color: var(--tb-accent-text); font-weight: 500;' : 'color: var(--tb-text-muted);'"
+            @click="scopeFilter = 'all'"
+          >{{ t('tasks.scopeAll') }}</button>
+          <button
+            type="button"
+            class="px-3 py-1 rounded-lg cursor-pointer transition-colors"
+            :style="scopeFilter === 'mine' ? 'background: var(--tb-accent-soft); color: var(--tb-accent-text); font-weight: 500;' : 'color: var(--tb-text-muted);'"
+            @click="scopeFilter = 'mine'"
+          >{{ t('tasks.scopeMine') }}</button>
+        </div>
+        <div class="inline-flex p-1 rounded-xl border text-[13px]" style="background: var(--tb-surface); border-color: var(--tb-border);">
           <button
             type="button"
             class="px-3 py-1 rounded-lg cursor-pointer transition-colors"
             :style="viewMode === 'list' ? 'background: var(--tb-accent-soft); color: var(--tb-accent-text); font-weight: 500;' : 'color: var(--tb-text-muted);'"
             @click="viewMode = 'list'"
           >{{ t('tasks.viewList') }}</button>
+          <button
+            type="button"
+            class="px-3 py-1 rounded-lg cursor-pointer transition-colors"
+            :style="viewMode === 'kanban' ? 'background: var(--tb-accent-soft); color: var(--tb-accent-text); font-weight: 500;' : 'color: var(--tb-text-muted);'"
+            @click="viewMode = 'kanban'"
+          >{{ t('tasks.viewKanban') }}</button>
         </div>
         <button type="button" class="tb-btn-ghost" @click="exportOpen = true">
           <Download class="w-4 h-4" />{{ t('tasks.exportReport') }}
@@ -158,7 +172,8 @@
         <table class="w-full text-xs text-left">
           <thead class="border-b" style="background: var(--tb-subtle); border-color: var(--tb-border); color: var(--tb-text-muted);">
             <tr>
-              <th class="px-4 py-2.5 font-medium">{{ t('tasks.tableId') }}</th>
+              <th class="pl-4 pr-1 py-2.5 w-8" />
+              <th class="px-3 py-2.5 font-medium">{{ t('tasks.tableId') }}</th>
               <th class="px-4 py-2.5 font-medium">{{ t('tasks.tableTitleTags') }}</th>
               <th class="px-4 py-2.5 font-medium">{{ t('tasks.tableStatus') }}</th>
               <th class="px-4 py-2.5 font-medium">{{ t('tasks.tablePriority') }}</th>
@@ -169,7 +184,7 @@
           </thead>
           <tbody class="divide-y" style="border-color: var(--tb-border);">
             <tr v-if="filtered.length === 0">
-              <td colspan="7" class="px-4 py-10 text-center" style="color: var(--tb-text-muted);">{{ t('tasks.emptyList') }}</td>
+              <td colspan="8" class="px-4 py-10 text-center" style="color: var(--tb-text-muted);">{{ t('tasks.emptyList') }}</td>
             </tr>
             <tr
               v-for="task in filtered"
@@ -177,10 +192,24 @@
               class="cursor-pointer hover:bg-[var(--tb-subtle)] transition-colors"
               @click="openDetail(task)"
             >
-              <td class="px-4 py-2.5 font-mono whitespace-nowrap" style="color: var(--tb-text-muted);">TB-{{ task.id }}</td>
+              <td class="pl-4 pr-1 py-2.5 whitespace-nowrap">
+                <button
+                  type="button"
+                  class="rounded-full p-0.5 transition-colors inline-flex items-center justify-center"
+                  :class="canEdit(task) ? 'cursor-pointer hover:text-[var(--tb-accent)]' : 'cursor-not-allowed opacity-40'"
+                  :style="task.status === 'done' ? 'color: var(--tb-success);' : 'color: var(--tb-text-muted);'"
+                  :title="!canEdit(task) ? t('tasks.flowTaskLockedTitle') : (task.status === 'done' ? t('tasks.reopenTitle') : t('tasks.markDoneTitle'))"
+                  :disabled="!canEdit(task) || togglingId === task.id"
+                  @click.stop="toggleTaskDone(task)"
+                >
+                  <CheckCircle2 v-if="task.status === 'done'" class="w-4 h-4" />
+                  <Circle v-else class="w-4 h-4" />
+                </button>
+              </td>
+              <td class="px-3 py-2.5 font-mono whitespace-nowrap" style="color: var(--tb-text-muted);">TB-{{ task.id }}</td>
               <td class="px-4 py-2.5">
                 <div class="flex flex-wrap items-center gap-1.5">
-                  <span class="font-medium">{{ task.title }}</span>
+                  <span class="font-medium" :class="task.status === 'done' ? 'line-through opacity-60' : ''">{{ task.title }}</span>
                   <span v-if="task.source === 'flow'" class="text-[10px] px-1.5 py-0.5 rounded" style="background: var(--tb-accent-soft); color: var(--tb-accent-text);">{{ t('tasks.flowBadgeShort') }}</span>
                   <span v-if="task.is_overdue" class="text-[10px] px-1.5 py-0.5 rounded" style="background: var(--tb-danger-soft); color: var(--tb-danger);">{{ t('tasks.overdue') }}</span>
                   <span
@@ -515,7 +544,7 @@
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Plus, Search, Trash2, CheckSquare, Square, MessageSquare, X, Download } from 'lucide-vue-next'
+import { Plus, Search, Trash2, CheckSquare, Square, MessageSquare, X, Download, Circle, CheckCircle2 } from 'lucide-vue-next'
 import SlideDrawer from '../components/SlideDrawer.vue'
 import ExportReportModal from '../components/ExportReportModal.vue'
 import MarkdownBlock from '../components/MarkdownBlock.vue'
@@ -538,13 +567,27 @@ const columns = computed(() => [
   { key: 'done', label: t('tasks.colDone'), dot: '#10b981' },
 ])
 
+const VIEW_STORAGE_KEY = 'teamboard_tasks_view'
+
+function getInitialViewMode() {
+  try {
+    const saved = localStorage.getItem(VIEW_STORAGE_KEY)
+    if (saved === 'kanban' || saved === 'list') return saved
+  } catch {
+    // ignore storage errors
+  }
+  return 'list'
+}
+
 const tasks = ref([])
 const members = ref([])
 const loading = ref(true)
 const exportOpen = ref(false)
-const viewMode = ref('kanban')
+const viewMode = ref(getInitialViewMode())
+const scopeFilter = ref('all')
 const keyword = ref('')
 const priorityFilter = ref('all')
+const togglingId = ref(null)
 const quickDrafts = reactive({ todo: '', doing: '', done: '' })
 
 // Drag state
@@ -586,7 +629,9 @@ let stopListen = null
 
 const filtered = computed(() => {
   const q = keyword.value.trim().toLowerCase()
+  const uid = user.value?.id
   return tasks.value.filter(t => {
+    if (scopeFilter.value === 'mine' && t.assignee_id !== uid) return false
     if (priorityFilter.value !== 'all' && t.priority !== priorityFilter.value) return false
     if (!q) return true
     const tagHit = Array.isArray(t.tags) && t.tags.some(tag => tag.toLowerCase().includes(q))
@@ -933,6 +978,43 @@ function onDragOver(colKey) { dragOverCol.value = colKey }
 function onDragLeave(colKey) { if (dragOverCol.value === colKey) dragOverCol.value = null }
 function onDragEnd() { draggingId.value = null; dragOverCol.value = null }
 
+async function toggleTaskDone(task) {
+  if (!task || !canEdit(task) || togglingId.value === task.id) return
+  togglingId.value = task.id
+  const prevStatus = task.status
+  const prevProgress = task.progress
+  const nextStatus = prevStatus === 'done' ? 'todo' : 'done'
+  const nextProgress = nextStatus === 'done' ? 100 : (prevProgress === 100 ? 0 : prevProgress)
+
+  task.status = nextStatus
+  task.progress = nextProgress
+
+  try {
+    const updated = await apiFetch(`/tasks/${task.id}`, {
+      method: 'PUT',
+      body: {
+        project_id: task.project_id || defaultProjectId(),
+        title: task.title,
+        assignee_id: task.assignee_id,
+        due_date: task.due_date || '',
+        status: nextStatus,
+        description: task.description || '',
+        progress: nextProgress,
+        priority: task.priority,
+        tags: Array.isArray(task.tags) ? task.tags : [],
+      },
+    })
+    tasks.value = tasks.value.map(t => (t.id === updated.id ? updated : t))
+    showToast(nextStatus === 'done' ? t('tasks.markedDone') : t('tasks.reopenedTask'), 'success')
+  } catch (err) {
+    task.status = prevStatus
+    task.progress = prevProgress
+    showToast(err.message || t('tasks.toggleStatusError'), 'error')
+  } finally {
+    togglingId.value = null
+  }
+}
+
 async function onDrop(targetCol) {
   const id = draggingId.value
   dragOverCol.value = null
@@ -980,8 +1062,8 @@ async function handleQueryTriggers() {
   } else if (route.query.create === '1') {
     openCreate('todo')
     router.replace({ path: '/tasks', query: {} })
-  } else if (route.query.id) {
-    const tid = Number(route.query.id)
+  } else if (route.query.task || route.query.id) {
+    const tid = Number(route.query.task || route.query.id)
     router.replace({ path: '/tasks', query: {} })
     if (tid > 0) {
       const existing = tasks.value.find(t => t.id === tid)
@@ -1001,6 +1083,13 @@ async function handleQueryTriggers() {
 
 watch(() => route.query, handleQueryTriggers)
 watch(activeProjectId, () => { load() })
+watch(viewMode, (val) => {
+  try {
+    localStorage.setItem(VIEW_STORAGE_KEY, val)
+  } catch {
+    // ignore storage errors
+  }
+})
 
 onMounted(async () => {
   await load()

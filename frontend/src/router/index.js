@@ -48,13 +48,13 @@ const routes = [
         path: 'dashboard',
         name: 'dashboard',
         component: () => import('../views/DashboardView.vue'),
-        meta: { title: '总览看板', titleKey: 'nav.dashboard' },
+        meta: { title: '今日待办', titleKey: 'nav.dashboard' },
       },
       {
         path: 'tasks',
         name: 'tasks',
         component: () => import('../views/TasksView.vue'),
-        meta: { title: '任务看板', titleKey: 'nav.tasks' },
+        meta: { title: '任务列表', titleKey: 'nav.tasks' },
       },
       {
         path: 'flows',
@@ -171,6 +171,9 @@ router.beforeEach(async (to) => {
     return { path: '/login' }
   }
   if (to.meta.public && user.value) {
+    if (to.query.portal === 'admin' && user.value.is_admin) {
+      return { path: '/admin/overview' }
+    }
     return { path: '/dashboard' }
   }
   if (to.matched.some(record => record.meta.adminOnly) && !user.value?.is_admin) {

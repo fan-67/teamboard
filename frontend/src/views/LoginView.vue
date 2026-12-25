@@ -29,11 +29,46 @@
         >TB</div>
         <div>
           <h1 class="text-xl font-semibold tracking-tight">{{ t('auth.loginTitle') }}</h1>
-          <p class="text-xs mt-1" style="color: var(--tb-text-muted);">{{ t('auth.loginSubtitle') }}</p>
+          <p class="text-xs mt-1" style="color: var(--tb-text-muted);">
+            {{ portal === 'admin' ? t('auth.loginSubtitleAdmin') : t('auth.loginSubtitle') }}
+          </p>
         </div>
       </div>
 
       <form class="tb-card p-6 space-y-4 shadow-sm" @submit.prevent="onSubmit">
+        <div
+          class="grid grid-cols-2 p-1 rounded-xl border text-xs"
+          style="background: var(--tb-subtle); border-color: var(--tb-border);"
+          role="tablist"
+        >
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="portal === 'workspace'"
+            class="flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg cursor-pointer transition-all"
+            :style="portal === 'workspace'
+              ? 'background: var(--tb-surface); color: var(--tb-text); font-weight: 600; box-shadow: var(--tb-shadow-sm);'
+              : 'color: var(--tb-text-muted);'"
+            @click="portal = 'workspace'"
+          >
+            <LayoutDashboard class="w-3.5 h-3.5 shrink-0" />
+            <span>{{ t('auth.portalWorkspace') }}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="portal === 'admin'"
+            class="flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg cursor-pointer transition-all"
+            :style="portal === 'admin'
+              ? 'background: var(--tb-surface); color: var(--tb-accent-text); font-weight: 600; box-shadow: var(--tb-shadow-sm);'
+              : 'color: var(--tb-text-muted);'"
+            @click="portal = 'admin'"
+          >
+            <Shield class="w-3.5 h-3.5 shrink-0" />
+            <span>{{ t('auth.portalAdmin') }}</span>
+          </button>
+        </div>
+
         <div class="space-y-1.5">
           <label for="username" class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('auth.username') }}</label>
           <input
@@ -90,18 +125,45 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Sun, Moon, Eye, EyeOff, Languages } from 'lucide-vue-next'
+import { Sun, Moon, Eye, EyeOff, Languages, LayoutDashboard, Shield } from 'lucide-vue-next'
 import { toggleLocale } from '../i18n'
 import { useAuth } from '../stores/auth'
 import { useTheme } from '../stores/theme'
 
+const PORTAL_STORAGE_KEY = 'teamboard_portal'
+
+const route = useRoute()
 const router = useRouter()
 const { t, locale } = useI18n()
-const { login } = useAuth()
+const { user, login, showToast } = useAuth()
 const { isDark, toggleTheme } = useTheme()
+
+function readInitialPortal() {
+  if (route.query.portal === 'admin') return 'admin'
+  try {
+    const saved = localStorage.getItem(PORTAL_STORAGE_KEY)
+    if (saved === 'admin' || saved === 'workspace') return saved
+  } catch {
+    // ignore storage errors
+  }
+  return 'workspace'
+}
+
+const portal = ref(readInitialPortal())
+watch(
+  portal,
+  (val) => {
+    try {
+      localStorage.setItem(PORTAL_STORAGE_KEY, val)
+    } catch {
+      // ignore storage errors
+    }
+  },
+  { immediate: true },
+)
 
 const username = ref('')
 const password = ref('')
@@ -114,7 +176,16 @@ async function onSubmit() {
   submitting.value = true
   try {
     await login(username.value.trim(), password.value)
-    router.push('/dashboard')
+    if (portal.value === 'admin') {
+      if (user.value?.is_admin) {
+        router.push('/admin/overview')
+      } else {
+        showToast(t('auth.adminPermissionFallback'), 'info')
+        router.push('/dashboard')
+      }
+    } else {
+      router.push('/dashboard')
+    }
   } catch (err) {
     if (err.status === 429) {
       errorMsg.value = err.message || t('auth.tooManyAttempts')

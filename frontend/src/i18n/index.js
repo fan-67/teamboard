@@ -13,7 +13,7 @@ export function detectLocale() {
   } catch {
     // ignore storage errors
   }
-  const nav = (typeof navigator !== 'undefined' && (navigator.language || navigator.userLanguage)) || 'zh-CN'
+  const nav = (typeof navigator !== 'undefined' && (navigator.language || navigator.userLanguage)) || 'en-US'
   return nav.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US'
 }
 
@@ -25,7 +25,7 @@ if (typeof document !== 'undefined') {
 const i18n = createI18n({
   legacy: false,
   locale: initialLocale,
-  fallbackLocale: 'zh-CN',
+  fallbackLocale: 'en-US',
   messages: {
     'zh-CN': { ...coreZh, ...workspaceZh, ...adminZh },
     'en-US': { ...coreEn, ...workspaceEn, ...adminEn },

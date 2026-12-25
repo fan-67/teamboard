@@ -1,6 +1,6 @@
 <template>
-  <div class="space-y-7 sm:space-y-8">
-    <!-- Hero Greeting Row -->
+  <div class="space-y-6">
+    <!-- Hero Header Row -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
       <div class="space-y-1">
         <h2 class="text-xl sm:text-2xl font-semibold tracking-tight">{{ greetingLine }}</h2>
@@ -19,30 +19,25 @@
       </div>
     </div>
 
-    <!-- KPI Grid (soft tinted icon chips, generous spacing) -->
-    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-5">
-      <div
-        v-for="card in kpiCards"
-        :key="card.label"
-        class="tb-card p-4 sm:p-5 flex flex-col justify-between gap-4 transition-transform hover:-translate-y-[1px]"
+    <!-- Compact Inline Metric Strip -->
+    <section class="flex flex-wrap items-center gap-2.5">
+      <router-link
+        v-for="pill in metricPills"
+        :key="pill.key"
+        :to="pill.to"
+        class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border text-xs transition-colors hover:border-[var(--tb-accent)]"
+        :style="pill.style"
       >
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-[13px] font-medium" style="color: var(--tb-text-secondary);">{{ card.label }}</span>
-          <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0" :style="`background: ${card.softBg}; color: ${card.color};`">
-            <component :is="card.icon" class="w-[18px] h-[18px]" />
-          </div>
-        </div>
-        <div class="space-y-1">
-          <div class="text-2xl sm:text-3xl font-semibold tabular-nums tracking-tight leading-none">{{ card.value }}</div>
-          <div class="text-xs" style="color: var(--tb-text-muted);">{{ card.hint }}</div>
-        </div>
-      </div>
+        <component :is="pill.icon" class="w-3.5 h-3.5 shrink-0" />
+        <span class="font-medium">{{ pill.label }}</span>
+        <span class="font-mono font-semibold tabular-nums">{{ pill.value }}</span>
+      </router-link>
     </section>
 
-    <!-- Bento Main Grid -->
+    <!-- Main 2-Column Action Area -->
     <section class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
-      <!-- Pending Approvals Inbox -->
-      <div class="tb-card p-5 sm:p-6 flex flex-col gap-4 lg:col-span-7">
+      <!-- Card 1: Pending Approvals Inbox -->
+      <div class="tb-card p-5 sm:p-6 flex flex-col gap-4 lg:col-span-6">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2">
             <h3 class="text-[15px] font-semibold">{{ t('dashboard.pendingInboxTitle') }}</h3>
@@ -64,93 +59,155 @@
           </div>
           <div class="space-y-1">
             <div class="text-sm font-medium">{{ t('dashboard.inboxClearedTitle') }}</div>
-            <p class="text-xs" style="color: var(--tb-text-muted);">{{ t('dashboard.inboxClearedDesc') }}</p>
+            <p class="text-xs max-w-xs" style="color: var(--tb-text-muted);">{{ t('dashboard.inboxClearedDesc') }}</p>
           </div>
-          <router-link to="/tasks" class="tb-btn-ghost mt-1">{{ t('dashboard.openTaskBoard') }}</router-link>
+          <router-link to="/tasks" class="tb-btn-ghost mt-1 text-xs">{{ t('dashboard.openTaskBoard') }}</router-link>
         </div>
         <div v-else class="divide-y" style="border-color: var(--tb-border);">
           <router-link
-            v-for="item in todos.slice(0, 5)"
+            v-for="item in todos.slice(0, 6)"
             :key="item.id"
             :to="`/flows?instance=${item.id}`"
-            class="flex items-center justify-between gap-4 py-3.5 hover:bg-[var(--tb-subtle)] -mx-2 px-2.5 rounded-xl transition-colors"
+            class="flex items-center justify-between gap-3 py-3 hover:bg-[var(--tb-subtle)] -mx-2 px-2.5 rounded-xl transition-colors"
           >
-            <div class="min-w-0">
-              <div class="text-[14px] font-medium truncate">{{ item.title }}</div>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="text-[11px] font-mono shrink-0" style="color: var(--tb-text-muted);">FL-{{ item.id }}</span>
+                <span class="text-[13.5px] font-medium truncate">{{ item.title }}</span>
+                <span
+                  v-if="item.total_steps > 1"
+                  class="text-[10px] font-mono px-1.5 py-0.5 rounded-full shrink-0"
+                  style="background: var(--tb-accent-soft); color: var(--tb-accent-text);"
+                >{{ t('flows.stepProgress', { current: item.current_step, total: item.total_steps }) }}</span>
+              </div>
               <div class="text-xs mt-1 truncate" style="color: var(--tb-text-muted);">
                 {{ item.template_name }} · {{ t('dashboard.applicantLabel', { name: item.applicant_name || '-' }) }}
               </div>
             </div>
-            <span class="text-xs font-medium px-2.5 py-1 rounded-full shrink-0" style="background: var(--tb-warning-soft); color: var(--tb-warning);">
-              {{ t('dashboard.statusPending') }}
-            </span>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer transition-opacity hover:opacity-85 disabled:opacity-50"
+                style="background: var(--tb-danger-soft); color: var(--tb-danger);"
+                :disabled="actingFlowId === item.id"
+                @click.stop.prevent="actOnFlow(item, 'reject')"
+              >
+                <X class="w-3.5 h-3.5" />
+                <span>{{ t('dashboard.rejectBtn') }}</span>
+              </button>
+              <button
+                type="button"
+                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer transition-opacity hover:opacity-85 disabled:opacity-50"
+                style="background: var(--tb-success-soft); color: var(--tb-success);"
+                :disabled="actingFlowId === item.id"
+                @click.stop.prevent="actOnFlow(item, 'approve')"
+              >
+                <Check class="w-3.5 h-3.5" />
+                <span>{{ t('dashboard.approveBtn') }}</span>
+              </button>
+            </div>
           </router-link>
         </div>
       </div>
 
-      <!-- Task Distribution -->
-      <div class="tb-card p-5 sm:p-6 flex flex-col gap-5 lg:col-span-5">
-        <div class="flex items-center justify-between">
-          <h3 class="text-[15px] font-semibold">{{ t('dashboard.taskDistributionTitle') }}</h3>
-          <span class="text-xs font-mono" style="color: var(--tb-text-muted);">{{ t('dashboard.totalTasksCount', { count: stats.total_tasks }) }}</span>
+      <!-- Card 2: My Active Tasks -->
+      <div class="tb-card p-5 sm:p-6 flex flex-col gap-4 lg:col-span-6">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <h3 class="text-[15px] font-semibold">{{ t('dashboard.myTasksTitle') }}</h3>
+            <span
+              v-if="myActiveTasks.length > 0"
+              class="text-[11px] font-mono font-medium px-2 py-0.5 rounded-full"
+              style="background: var(--tb-accent-soft); color: var(--tb-accent-text);"
+            >{{ myActiveTasks.length }}</span>
+          </div>
+          <router-link to="/tasks" class="text-[13px] font-medium flex items-center gap-1 hover:opacity-80" style="color: var(--tb-accent-text);">
+            {{ t('dashboard.viewAll') }} <ArrowRight class="w-3.5 h-3.5" />
+          </router-link>
         </div>
 
-        <!-- Combined Segmented Bar -->
-        <div class="h-3 rounded-full overflow-hidden flex gap-0.5" style="background: var(--tb-subtle);">
+        <div v-if="loading" class="py-12 text-center text-[13px]" style="color: var(--tb-text-muted);">{{ t('dashboard.loading') }}</div>
+        <div v-else-if="visibleActiveTasks.length === 0" class="flex-1 flex flex-col items-center justify-center py-10 text-center gap-3">
+          <div class="w-12 h-12 rounded-2xl flex items-center justify-center" style="background: var(--tb-accent-soft); color: var(--tb-accent-text);">
+            <KanbanSquare class="w-6 h-6" />
+          </div>
+          <div class="space-y-1">
+            <div class="text-sm font-medium">{{ t('dashboard.myTasksEmptyTitle') }}</div>
+            <p class="text-xs max-w-xs" style="color: var(--tb-text-muted);">{{ t('dashboard.myTasksEmptyDesc') }}</p>
+          </div>
+          <router-link to="/tasks?create=1" class="tb-btn-primary mt-1 text-xs">
+            <Plus class="w-3.5 h-3.5" />{{ t('dashboard.newTask') }}
+          </router-link>
+        </div>
+        <div v-else class="divide-y" style="border-color: var(--tb-border);">
           <div
-            v-for="bar in bars"
-            :key="bar.label"
-            class="h-full transition-all duration-300"
-            :style="bar.count > 0 ? `width: ${bar.pct}%; background: ${bar.color};` : 'width: 0;'"
-          />
-        </div>
+            v-for="task in visibleActiveTasks"
+            :key="task.id"
+            class="flex items-center justify-between gap-3 py-3 hover:bg-[var(--tb-subtle)] -mx-2 px-2.5 rounded-xl transition-colors"
+          >
+            <div class="flex items-center gap-2.5 min-w-0 flex-1">
+              <button
+                type="button"
+                class="shrink-0 rounded-full p-0.5 transition-colors"
+                :class="canCompleteTask(task) ? 'cursor-pointer hover:text-[var(--tb-success)]' : 'cursor-not-allowed opacity-45'"
+                :style="`color: var(--tb-text-muted);`"
+                :title="canCompleteTask(task) ? t('dashboard.markDoneTitle') : t('dashboard.flowTaskLockedTitle')"
+                :disabled="!canCompleteTask(task) || completingTaskId === task.id"
+                @click.stop.prevent="completeTask(task)"
+              >
+                <Circle class="w-4 h-4" />
+              </button>
 
-        <div class="space-y-3 text-[13px]">
-          <div v-for="bar in bars" :key="bar.label" class="flex items-center justify-between gap-3 py-1">
-            <div class="flex items-center gap-2.5">
-              <span class="w-2.5 h-2.5 rounded-full shrink-0" :style="`background: ${bar.color};`" />
-              <span style="color: var(--tb-text-secondary);">{{ bar.label }}</span>
+              <router-link :to="`/tasks?task=${task.id}`" class="min-w-0 flex-1 block">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="text-[13.5px] font-medium truncate">{{ task.title }}</span>
+                  <span
+                    v-if="task.status === 'doing'"
+                    class="text-[10px] px-1.5 py-0.5 rounded font-medium shrink-0"
+                    style="background: var(--tb-warning-soft); color: var(--tb-warning);"
+                  >{{ t('dashboard.statusDoingBadge') }}</span>
+                  <span
+                    v-if="task.is_overdue"
+                    class="text-[10px] px-1.5 py-0.5 rounded font-medium shrink-0"
+                    style="background: var(--tb-danger-soft); color: var(--tb-danger);"
+                  >{{ t('tasks.overdue') }}</span>
+                </div>
+                <div class="text-xs mt-0.5 flex items-center gap-2" style="color: var(--tb-text-muted);">
+                  <span class="font-mono">TB-{{ task.id }}</span>
+                  <span v-if="task.due_date" class="font-mono tabular-nums">· {{ task.due_date.slice(5) }}</span>
+                </div>
+              </router-link>
             </div>
-            <div class="font-mono tabular-nums text-[13px]">
-              <span class="font-semibold">{{ bar.count }}</span>
-              <span class="ml-1.5 text-xs" style="color: var(--tb-text-muted);">{{ bar.pct }}%</span>
-            </div>
-          </div>
-        </div>
 
-        <div class="mt-auto pt-4 border-t flex items-center justify-between text-[13px]" style="border-color: var(--tb-border);">
-          <div class="flex items-center gap-2" style="color: var(--tb-text-muted);">
-            <Users class="w-4 h-4" />
-            <span>{{ t('dashboard.teamMembers') }}</span>
+            <span class="text-[11px] px-2 py-0.5 rounded font-medium shrink-0" :style="prioStyle(task.priority)">
+              {{ prioLabel(task.priority) }}
+            </span>
           </div>
-          <span class="font-mono font-semibold tabular-nums">{{ t('dashboard.membersCount', { count: stats.total_members }) }}</span>
         </div>
       </div>
     </section>
 
-    <!-- Quick Launch Flow Grid (comfortable 2x3 / 3x2 cards with tinted icons) -->
-    <section class="space-y-3.5">
+    <!-- Compact Quick Launch Flows -->
+    <section v-if="templates.length > 0" class="space-y-2.5">
       <div class="flex items-center justify-between">
-        <h3 class="text-[15px] font-semibold">{{ t('dashboard.quickLaunchTitle') }}</h3>
+        <h3 class="text-xs font-semibold uppercase tracking-wide" style="color: var(--tb-text-secondary);">{{ t('dashboard.quickLaunchTitle') }}</h3>
         <span class="text-xs" style="color: var(--tb-text-muted);">{{ t('dashboard.quickLaunchHint') }}</span>
       </div>
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
         <router-link
           v-for="(tpl, idx) in templates"
           :key="tpl.id"
           :to="`/flows?template=${tpl.id}`"
-          class="tb-card p-4 sm:p-5 flex items-start gap-3.5 hover:-translate-y-[1px] hover:border-[var(--tb-accent)] transition-all"
+          class="tb-card !rounded-xl px-3 py-2.5 flex items-center gap-2.5 hover:border-[var(--tb-accent)] transition-colors min-w-0"
         >
           <div
-            class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+            class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
             :style="tplPalette(idx)"
           >
-            <component :is="tplIcon(tpl.name)" class="w-[18px] h-[18px]" />
+            <component :is="tplIcon(tpl.name)" class="w-3.5 h-3.5" />
           </div>
-          <div class="min-w-0 space-y-1">
-            <div class="text-[14px] font-semibold truncate">{{ tpl.name }}</div>
-            <div class="text-xs leading-relaxed line-clamp-2" style="color: var(--tb-text-muted);">{{ tpl.description }}</div>
-          </div>
+          <span class="text-xs font-medium truncate">{{ tpl.name }}</span>
         </router-link>
       </div>
     </section>
@@ -164,25 +221,32 @@ import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Plus, ArrowRight, Clock, KanbanSquare, CheckCircle2, AlertTriangle,
-  GitPullRequestArrow, Users, Calendar, Wallet, FileText, Package, ClipboardList, Download,
+  GitPullRequestArrow, Calendar, Wallet, FileText, Package, ClipboardList, Download,
+  Check, X, Circle,
 } from 'lucide-vue-next'
 import ExportReportModal from '../components/ExportReportModal.vue'
 import { apiFetch } from '../api/http'
 import { useAuth } from '../stores/auth'
+import { useProjects } from '../stores/projects'
 import { useRealtime } from '../stores/realtime'
 
 const { t, locale } = useI18n()
-const { user } = useAuth()
+const { user, showToast, refreshTodoCount } = useAuth()
+const { activeProjectId, projects } = useProjects()
 const { onEvent } = useRealtime()
 let stopListen = null
+
 const loading = ref(true)
 const stats = ref({
   todo_flows: 0, total_tasks: 0, todo_tasks: 0, doing_tasks: 0,
   done_tasks: 0, overdue_tasks: 0, total_members: 0, pending_flows: 0,
 })
 const todos = ref([])
+const allTasks = ref([])
 const templates = ref([])
 const exportOpen = ref(false)
+const actingFlowId = ref(null)
+const completingTaskId = ref(null)
 
 const greeting = computed(() => {
   const h = new Date().getHours()
@@ -208,21 +272,89 @@ const completionRate = computed(() => {
   return Math.round((stats.value.done_tasks / stats.value.total_tasks) * 100)
 })
 
-const kpiCards = computed(() => [
-  { label: t('dashboard.kpiPendingTitle'), value: stats.value.todo_flows, hint: t('dashboard.kpiPendingHint', { count: stats.value.pending_flows }), icon: Clock, softBg: 'var(--tb-warning-soft)', color: 'var(--tb-warning)' },
-  { label: t('dashboard.kpiDoingTitle'), value: stats.value.doing_tasks, hint: t('dashboard.kpiDoingHint', { count: stats.value.total_tasks }), icon: KanbanSquare, softBg: 'var(--tb-info-soft)', color: 'var(--tb-info)' },
-  { label: t('dashboard.kpiDoneRateTitle'), value: `${completionRate.value}%`, hint: t('dashboard.kpiDoneRateHint', { count: stats.value.done_tasks }), icon: CheckCircle2, softBg: 'var(--tb-success-soft)', color: 'var(--tb-success)' },
-  { label: t('dashboard.kpiOverdueTitle'), value: stats.value.overdue_tasks, hint: stats.value.overdue_tasks ? t('dashboard.kpiOverdueHintAction') : t('dashboard.kpiOverdueHintGood'), icon: AlertTriangle, softBg: stats.value.overdue_tasks ? 'var(--tb-danger-soft)' : 'var(--tb-subtle)', color: stats.value.overdue_tasks ? 'var(--tb-danger)' : 'var(--tb-text-muted)' },
+const metricPills = computed(() => [
+  {
+    key: 'pending',
+    to: '/flows',
+    icon: Clock,
+    label: t('dashboard.metricPending'),
+    value: stats.value.todo_flows,
+    style: stats.value.todo_flows > 0
+      ? 'background: var(--tb-warning-soft); border-color: transparent; color: var(--tb-warning);'
+      : 'background: var(--tb-surface); border-color: var(--tb-border); color: var(--tb-text-secondary);',
+  },
+  {
+    key: 'doing',
+    to: '/tasks',
+    icon: KanbanSquare,
+    label: t('dashboard.metricDoing'),
+    value: stats.value.doing_tasks,
+    style: 'background: var(--tb-surface); border-color: var(--tb-border); color: var(--tb-text-secondary);',
+  },
+  {
+    key: 'doneRate',
+    to: '/tasks',
+    icon: CheckCircle2,
+    label: t('dashboard.metricDoneRate'),
+    value: `${completionRate.value}%`,
+    style: 'background: var(--tb-surface); border-color: var(--tb-border); color: var(--tb-text-secondary);',
+  },
+  {
+    key: 'overdue',
+    to: '/tasks',
+    icon: AlertTriangle,
+    label: t('dashboard.metricOverdue'),
+    value: stats.value.overdue_tasks,
+    style: stats.value.overdue_tasks > 0
+      ? 'background: var(--tb-danger-soft); border-color: transparent; color: var(--tb-danger);'
+      : 'background: var(--tb-surface); border-color: var(--tb-border); color: var(--tb-text-muted);',
+  },
 ])
 
-const bars = computed(() => {
-  const total = Math.max(stats.value.total_tasks, 1)
-  return [
-    { label: t('dashboard.barTodo'), count: stats.value.todo_tasks, pct: Math.round((stats.value.todo_tasks / total) * 100), color: '#94a3b8' },
-    { label: t('dashboard.barDoing'), count: stats.value.doing_tasks, pct: Math.round((stats.value.doing_tasks / total) * 100), color: 'var(--tb-warning)' },
-    { label: t('dashboard.barDone'), count: stats.value.done_tasks, pct: Math.round((stats.value.done_tasks / total) * 100), color: 'var(--tb-success)' },
-  ]
+const priorityOrder = { high: 0, medium: 1, low: 2 }
+
+const myActiveTasks = computed(() => {
+  const uid = user.value?.id
+  if (!uid) return []
+  return allTasks.value
+    .filter((t) => t.assignee_id === uid && t.status !== 'done')
+    .sort((a, b) => {
+      const aDoing = a.status === 'doing' ? 0 : 1
+      const bDoing = b.status === 'doing' ? 0 : 1
+      if (aDoing !== bDoing) return aDoing - bDoing
+
+      const aDue = a.due_date || ''
+      const bDue = b.due_date || ''
+      if (aDue && bDue && aDue !== bDue) return aDue.localeCompare(bDue)
+      if (aDue && !bDue) return -1
+      if (!aDue && bDue) return 1
+
+      const aPrio = priorityOrder[a.priority] ?? 3
+      const bPrio = priorityOrder[b.priority] ?? 3
+      if (aPrio !== bPrio) return aPrio - bPrio
+
+      return b.id - a.id
+    })
 })
+
+const visibleActiveTasks = computed(() => myActiveTasks.value.slice(0, 8))
+
+function canCompleteTask(task) {
+  if (!task || task.source === 'flow') return false
+  const u = user.value
+  if (!u) return false
+  return Boolean(u.is_admin || task.creator_id === u.id || task.assignee_id === u.id)
+}
+
+function prioLabel(p) {
+  return { high: t('tasks.priorityHigh'), medium: t('tasks.priorityMedium'), low: t('tasks.priorityLow') }[p] || p
+}
+
+function prioStyle(p) {
+  if (p === 'high') return 'background: var(--tb-danger-soft); color: var(--tb-danger);'
+  if (p === 'medium') return 'background: var(--tb-warning-soft); color: var(--tb-warning);'
+  return 'background: var(--tb-accent-soft); color: var(--tb-accent-text);'
+}
 
 function tplIcon(name) {
   if (name.includes('任务')) return ClipboardList
@@ -246,6 +378,68 @@ function tplPalette(idx) {
   return palettes[idx % palettes.length]
 }
 
+async function actOnFlow(item, action) {
+  if (!item?.id || actingFlowId.value === item.id) return
+  actingFlowId.value = item.id
+  try {
+    await apiFetch(`/flows/instances/${item.id}/${action}`, {
+      method: 'POST',
+      body: { comment: '' },
+    })
+    showToast(
+      action === 'approve' ? t('dashboard.flowApprovedToast') : t('dashboard.flowRejectedToast'),
+      'success',
+    )
+    await Promise.all([refreshTodoCount(), load(true)])
+  } catch (err) {
+    showToast(err?.message || t('dashboard.flowActionError'), 'error')
+  } finally {
+    actingFlowId.value = null
+  }
+}
+
+async function completeTask(task) {
+  if (!canCompleteTask(task) || completingTaskId.value === task.id) return
+  completingTaskId.value = task.id
+  const prevTasks = allTasks.value
+  const prevStats = { ...stats.value }
+
+  allTasks.value = allTasks.value.map((item) =>
+    item.id === task.id ? { ...item, status: 'done', progress: 100 } : item,
+  )
+  stats.value = {
+    ...stats.value,
+    done_tasks: stats.value.done_tasks + 1,
+    doing_tasks: task.status === 'doing' ? Math.max(0, stats.value.doing_tasks - 1) : stats.value.doing_tasks,
+    todo_tasks: task.status === 'todo' ? Math.max(0, stats.value.todo_tasks - 1) : stats.value.todo_tasks,
+  }
+
+  try {
+    await apiFetch(`/tasks/${task.id}`, {
+      method: 'PUT',
+      body: {
+        project_id: task.project_id || activeProjectId.value || projects.value[0]?.id || 1,
+        title: task.title,
+        assignee_id: task.assignee_id ?? null,
+        due_date: task.due_date || '',
+        status: 'done',
+        description: task.description || '',
+        progress: 100,
+        priority: task.priority || 'medium',
+        tags: Array.isArray(task.tags) ? task.tags : [],
+      },
+    })
+    showToast(t('dashboard.taskCompletedToast'), 'success')
+    load(true)
+  } catch (err) {
+    allTasks.value = prevTasks
+    stats.value = prevStats
+    showToast(err?.message || t('dashboard.taskCompleteError'), 'error')
+  } finally {
+    completingTaskId.value = null
+  }
+}
+
 async function load(silent = false) {
   if (!user.value || user.value.must_change_password) {
     loading.value = false
@@ -253,14 +447,17 @@ async function load(silent = false) {
   }
   if (!silent) loading.value = true
   try {
-    const [st, flowRes, tplRes] = await Promise.all([
+    const taskPath = activeProjectId.value > 0 ? `/tasks?project_id=${activeProjectId.value}` : '/tasks'
+    const [st, flowRes, tplRes, taskRes] = await Promise.all([
       apiFetch('/stats/dashboard'),
       apiFetch('/flows/instances?type=todo'),
       apiFetch('/flows/templates'),
+      apiFetch(taskPath),
     ])
     stats.value = st
     todos.value = flowRes.items || []
     templates.value = tplRes.items || []
+    allTasks.value = taskRes.items || []
   } catch {
     // ignore transient error
   } finally {
@@ -271,11 +468,14 @@ async function load(silent = false) {
 watch(() => user.value?.must_change_password, (val, old) => {
   if (old && !val) load()
 })
+watch(activeProjectId, () => {
+  load(true)
+})
 onMounted(() => {
   load()
   stopListen = onEvent((ev) => {
-    const t = ev?.type || ''
-    if (t.startsWith('task.') || t.startsWith('flow.') || t.startsWith('project.')) {
+    const evType = ev?.type || ''
+    if (evType.startsWith('task.') || evType.startsWith('flow.') || evType.startsWith('project.')) {
       load(true)
     }
   })

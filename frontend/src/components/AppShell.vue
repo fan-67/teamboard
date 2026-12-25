@@ -33,7 +33,7 @@
       </div>
 
       <!-- Subtle Space Switcher -->
-      <div class="relative mb-3" ref="spaceMenuRef">
+      <div v-if="visibleProjects.length > 1" class="relative mb-3" ref="spaceMenuRef">
         <button
           type="button"
           class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[13px] cursor-pointer transition-colors hover:bg-[var(--tb-surface)]"
@@ -206,7 +206,7 @@
             </div>
             <!-- Compact Mobile Space Selector -->
             <select
-              v-if="visibleProjects.length > 0"
+              v-if="visibleProjects.length > 1"
               :value="activeProjectId"
               :aria-label="t('shell.switchSpace')"
               class="lg:hidden text-[11px] font-medium px-2 py-1 rounded-lg border max-w-[112px] truncate outline-none"
