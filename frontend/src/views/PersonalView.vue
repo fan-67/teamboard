@@ -47,19 +47,39 @@
       </div>
     </form>
 
-    <div class="tb-card p-5 space-y-3">
-      <div class="text-sm font-semibold">{{ t('personal.themeTitle') }}</div>
-      <div class="grid grid-cols-3 gap-2">
-        <button
-          v-for="opt in themeOpts"
-          :key="opt.value"
-          type="button"
-          class="px-3 py-2 rounded-lg border text-xs font-medium cursor-pointer transition-colors"
-          :style="preference === opt.value
-            ? 'background: var(--tb-accent-soft); border-color: var(--tb-accent); color: var(--tb-accent-text);'
-            : 'background: var(--tb-surface); border-color: var(--tb-border); color: var(--tb-text-secondary);'"
-          @click="setTheme(opt.value)"
-        >{{ opt.label }}</button>
+    <div class="tb-card p-5 space-y-4">
+      <div class="text-sm font-semibold">{{ t('personal.preferencesTitle') }}</div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div class="space-y-2">
+          <div class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('personal.themeTitle') }}</div>
+          <div class="grid grid-cols-3 gap-2">
+            <button
+              v-for="opt in themeOpts"
+              :key="opt.value"
+              type="button"
+              class="px-2.5 py-2 rounded-lg border text-xs font-medium cursor-pointer transition-colors"
+              :style="preference === opt.value
+                ? 'background: var(--tb-accent-soft); border-color: var(--tb-accent); color: var(--tb-accent-text);'
+                : 'background: var(--tb-surface); border-color: var(--tb-border); color: var(--tb-text-secondary);'"
+              @click="setTheme(opt.value)"
+            >{{ opt.label }}</button>
+          </div>
+        </div>
+        <div class="space-y-2">
+          <div class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('personal.languageTitle') }}</div>
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              v-for="opt in localeOpts"
+              :key="opt.value"
+              type="button"
+              class="px-3 py-2 rounded-lg border text-xs font-medium cursor-pointer transition-colors"
+              :style="locale === opt.value
+                ? 'background: var(--tb-accent-soft); border-color: var(--tb-accent); color: var(--tb-accent-text);'
+                : 'background: var(--tb-surface); border-color: var(--tb-border); color: var(--tb-text-secondary);'"
+              @click="setLocale(opt.value)"
+            >{{ opt.label }}</button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -86,11 +106,12 @@
 <script setup>
 import { ref, reactive, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { setLocale } from '../i18n'
 import { apiFetch } from '../api/http'
 import { useAuth } from '../stores/auth'
 import { useTheme } from '../stores/theme'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { user, changePassword, showToast, setUser } = useAuth()
 const { preference, setTheme } = useTheme()
 
@@ -124,6 +145,11 @@ const themeOpts = computed(() => [
   { value: 'system', label: t('personal.themeSystem') },
   { value: 'light', label: t('personal.themeLight') },
   { value: 'dark', label: t('personal.themeDark') },
+])
+
+const localeOpts = computed(() => [
+  { value: 'zh-CN', label: t('personal.langZh') },
+  { value: 'en-US', label: t('personal.langEn') },
 ])
 
 const profileRows = computed(() => [

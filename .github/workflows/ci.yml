@@ -54,6 +54,9 @@ jobs:
       - name: Audit production dependencies
         run: npm --prefix frontend audit --omit=dev --audit-level=high
 
+      - name: Validate i18n bundles
+        run: npm --prefix frontend run check:i18n
+
       - name: Build production bundle
         run: npm --prefix frontend run build
 

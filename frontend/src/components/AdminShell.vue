@@ -38,20 +38,6 @@
         >{{ t('shell.adminConsole') }}</span>
       </div>
 
-      <!-- Back to User Workspace -->
-      <router-link
-        to="/dashboard"
-        class="w-full flex items-center justify-between gap-2 px-3 py-2.5 mb-3 rounded-xl text-[13px] font-medium transition-colors border hover:bg-[var(--tb-surface)]"
-        style="background: color-mix(in srgb, var(--tb-surface) 75%, transparent); border-color: var(--tb-border-strong); color: var(--tb-text);"
-        @click="mobileMenuOpen = false"
-      >
-        <span class="flex items-center gap-2 min-w-0">
-          <ArrowLeft class="w-4 h-4 shrink-0" style="color: var(--tb-accent);" />
-          <span class="truncate">{{ t('shell.backToWorkspace') }}</span>
-        </span>
-        <span class="text-[11px]" style="color: var(--tb-text-muted);">{{ t('shell.workspaceTag') }}</span>
-      </router-link>
-
       <!-- Command Search Pill -->
       <button
         type="button"
@@ -87,7 +73,7 @@
           class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl"
           style="background: var(--tb-surface); box-shadow: var(--tb-shadow-sm);"
         >
-          <router-link to="/personal" class="flex items-center gap-2.5 min-w-0 flex-1" @click="mobileMenuOpen = false">
+          <router-link to="/admin/settings" class="flex items-center gap-2.5 min-w-0 flex-1" @click="mobileMenuOpen = false">
             <div
               class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold text-white shrink-0"
               style="background: var(--tb-accent);"
@@ -145,14 +131,6 @@
           </div>
 
           <div class="flex items-center gap-2 shrink-0">
-            <router-link
-              to="/dashboard"
-              class="tb-btn-ghost !px-2.5 !py-1.5 !rounded-xl text-xs lg:hidden"
-            >
-              <ArrowLeft class="w-3.5 h-3.5" />
-              <span>{{ t('shell.workspaceShort') }}</span>
-            </router-link>
-
             <button
               type="button"
               class="p-2 sm:hidden rounded-xl cursor-pointer hover:bg-[var(--tb-hover)]"
@@ -163,30 +141,14 @@
               <Search class="w-[18px] h-[18px]" />
             </button>
 
-            <button
-              type="button"
-              class="tb-btn-ghost !px-3 !py-1.5 !rounded-xl"
-              :title="isDark ? t('shell.switchToLight') : t('shell.switchToDark')"
-              @click="toggleTheme"
+            <router-link
+              to="/admin/settings"
+              class="p-2 rounded-xl border cursor-pointer transition-colors hover:bg-[var(--tb-subtle)]"
+              style="background: var(--tb-surface); border-color: var(--tb-border-strong); color: var(--tb-text-secondary);"
+              :title="t('shell.personalSettings')"
+              :aria-label="t('shell.personalSettings')"
             >
-              <Sun v-if="isDark" class="w-4 h-4" />
-              <Moon v-else class="w-4 h-4" />
-              <span class="hidden sm:inline text-[13px]">{{ isDark ? t('shell.light') : t('shell.dark') }}</span>
-            </button>
-
-            <button
-              type="button"
-              class="tb-btn-ghost !px-2.5 !py-1.5 !rounded-xl"
-              :title="t('shell.switchLanguage')"
-              @click="toggleLocale"
-            >
-              <Languages class="w-4 h-4" />
-              <span class="text-[12px] font-medium">{{ locale === 'zh-CN' ? '中 / EN' : 'EN / 中' }}</span>
-            </button>
-
-            <router-link to="/personal" class="tb-btn-ghost !px-3 !py-1.5 !rounded-xl hidden sm:inline-flex">
-              <UserCircle class="w-4 h-4" />
-              <span class="text-[13px]">{{ t('shell.personalSettings') }}</span>
+              <Settings class="w-4 h-4" />
             </router-link>
           </div>
         </header>
@@ -297,22 +259,19 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
   Gauge, Users, Layers, FileCheck2, Zap, BellRing, Webhook, ShieldCheck,
-  ArrowLeft, Search, LogOut, Menu, Sun, Moon, Languages, UserCircle, Shield,
+  Search, LogOut, Menu, Settings, Shield,
   Lock, WifiOff, RefreshCw,
 } from 'lucide-vue-next'
 import CommandPalette from './CommandPalette.vue'
-import { toggleLocale } from '../i18n'
 import { useAuth } from '../stores/auth'
-import { useTheme } from '../stores/theme'
 import { useRealtime } from '../stores/realtime'
 import { useProjects } from '../stores/projects'
 import { useNotifications } from '../stores/notifications'
 
 const route = useRoute()
 const router = useRouter()
-const { t, locale } = useI18n()
+const { t } = useI18n()
 const { user, toast, appVersion, logout, changePassword, refreshTodoCount, showToast } = useAuth()
-const { isDark, toggleTheme } = useTheme()
 const { isOnline, sseState, connect, disconnect, onEvent } = useRealtime()
 const { fetchProjects, resetProjects } = useProjects()
 const { resetNotifications } = useNotifications()
@@ -366,7 +325,7 @@ async function onLogout() {
   resetNotifications()
   resetProjects()
   await logout()
-  router.push('/login')
+  router.push('/login?portal=admin')
 }
 
 async function submitForcePwd() {

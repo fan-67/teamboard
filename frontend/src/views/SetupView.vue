@@ -448,6 +448,11 @@ async function addMember() {
 }
 
 function go(path) {
+  try {
+    localStorage.setItem('teamboard_portal', path.startsWith('/admin') ? 'admin' : 'workspace')
+  } catch {
+    // ignore storage errors
+  }
   router.push(path)
 }
 </script>

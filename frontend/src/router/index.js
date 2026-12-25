@@ -136,6 +136,12 @@ const routes = [
         component: () => import('../views/AuditView.vue'),
         meta: { title: '审计日志', titleKey: 'nav.adminAudit', adminOnly: true },
       },
+      {
+        path: 'settings',
+        name: 'admin-settings',
+        component: () => import('../views/PersonalView.vue'),
+        meta: { title: '个人与偏好设置', titleKey: 'nav.personal', adminOnly: true },
+      },
     ],
   },
   { path: '/:pathMatch(.*)*', redirect: '/dashboard' },
@@ -164,17 +170,31 @@ router.beforeEach(async (to) => {
     }
   }
 
+  let savedPortal = 'workspace'
+  try {
+    savedPortal = localStorage.getItem('teamboard_portal') || 'workspace'
+  } catch {
+    // ignore storage errors
+  }
+
   if (to.path === '/setup') {
-    return { path: user.value ? '/dashboard' : '/login' }
+    if (!user.value) return { path: '/login' }
+    return { path: (savedPortal === 'admin' && user.value.is_admin) ? '/admin/overview' : '/dashboard' }
   }
   if (!to.meta.public && !user.value) {
     return { path: '/login' }
   }
-  if (to.meta.public && user.value) {
-    if (to.query.portal === 'admin' && user.value.is_admin) {
-      return { path: '/admin/overview' }
+  if (user.value) {
+    const activePortal = (savedPortal === 'admin' && user.value.is_admin) ? 'admin' : 'workspace'
+    if (to.meta.public) {
+      return { path: activePortal === 'admin' ? '/admin/overview' : '/dashboard' }
     }
-    return { path: '/dashboard' }
+    if (activePortal === 'admin' && !to.path.startsWith('/admin')) {
+      return { path: to.path === '/personal' ? '/admin/settings' : '/admin/overview' }
+    }
+    if (activePortal === 'workspace' && to.path.startsWith('/admin')) {
+      return { path: '/dashboard' }
+    }
   }
   if (to.matched.some(record => record.meta.adminOnly) && !user.value?.is_admin) {
     return { path: '/dashboard' }

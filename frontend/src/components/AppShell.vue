@@ -135,22 +135,8 @@
 
       </nav>
 
-      <!-- Admin Console Entry (is_admin only) & User Footer Card -->
-      <div class="pt-4 mt-auto space-y-2.5">
-        <router-link
-          v-if="user?.is_admin"
-          to="/admin/overview"
-          class="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-[13px] font-medium border transition-colors hover:opacity-90"
-          style="background: var(--tb-accent-soft); border-color: color-mix(in srgb, var(--tb-accent) 28%, transparent); color: var(--tb-accent-text);"
-          @click="mobileMenuOpen = false"
-        >
-          <span class="flex items-center gap-2.5 min-w-0">
-            <Shield class="w-4 h-4 shrink-0" />
-            <span class="truncate">{{ t('shell.adminConsole') }}</span>
-          </span>
-          <ArrowUpRight class="w-3.5 h-3.5 shrink-0 opacity-75" />
-        </router-link>
-
+      <!-- User Footer Card -->
+      <div class="pt-4 mt-auto">
         <div
           class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl"
           style="background: var(--tb-surface); box-shadow: var(--tb-shadow-sm);"
@@ -219,17 +205,6 @@
           </div>
 
           <div class="flex items-center gap-2 shrink-0">
-            <router-link
-              v-if="user?.is_admin"
-              to="/admin/overview"
-              class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors hover:opacity-90"
-              style="background: var(--tb-accent-soft); border-color: color-mix(in srgb, var(--tb-accent) 28%, transparent); color: var(--tb-accent-text);"
-              :title="t('shell.enterAdmin')"
-            >
-              <Shield class="w-3.5 h-3.5 shrink-0" />
-              <span class="hidden sm:inline">{{ t('shell.adminConsole') }}</span>
-            </router-link>
-
             <button
               type="button"
               class="p-2 sm:hidden rounded-xl cursor-pointer hover:bg-[var(--tb-hover)]"
@@ -313,28 +288,14 @@
               </Transition>
             </div>
 
-            <button
-              type="button"
-              class="tb-btn-ghost !px-3 !py-1.5 !rounded-xl"
-              :title="isDark ? t('shell.switchToLight') : t('shell.switchToDark')"
-              @click="toggleTheme"
+            <router-link
+              to="/personal"
+              class="p-2 rounded-xl border cursor-pointer transition-colors hover:bg-[var(--tb-subtle)]"
+              style="background: var(--tb-surface); border-color: var(--tb-border-strong); color: var(--tb-text-secondary);"
+              :title="t('shell.personalSettings')"
+              :aria-label="t('shell.personalSettings')"
             >
-              <Sun v-if="isDark" class="w-4 h-4" />
-              <Moon v-else class="w-4 h-4" />
-              <span class="hidden sm:inline text-[13px]">{{ isDark ? t('shell.light') : t('shell.dark') }}</span>
-            </button>
-            <button
-              type="button"
-              class="tb-btn-ghost !px-2.5 !py-1.5 !rounded-xl"
-              :title="t('shell.switchLanguage')"
-              @click="toggleLocale"
-            >
-              <Languages class="w-4 h-4" />
-              <span class="text-[12px] font-medium">{{ locale === 'zh-CN' ? '中 / EN' : 'EN / 中' }}</span>
-            </button>
-            <router-link to="/personal" class="tb-btn-ghost !px-3 !py-1.5 !rounded-xl hidden sm:inline-flex">
-              <UserCircle class="w-4 h-4" />
-              <span class="text-[13px]">{{ t('shell.personalSettings') }}</span>
+              <Settings class="w-4 h-4" />
             </router-link>
           </div>
         </header>
@@ -449,23 +410,20 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
-  LayoutDashboard, KanbanSquare, GitPullRequestArrow, CalendarDays, Shield, ArrowUpRight,
-  UserCircle, Search, LogOut, Menu, Sun, Moon, Languages, Lock, Bell,
+  LayoutDashboard, KanbanSquare, GitPullRequestArrow, CalendarDays, Settings,
+  Search, LogOut, Menu, Lock, Bell,
   CheckCheck, ChevronsUpDown, Check, WifiOff, RefreshCw,
 } from 'lucide-vue-next'
 import CommandPalette from './CommandPalette.vue'
-import { toggleLocale } from '../i18n'
 import { useAuth } from '../stores/auth'
-import { useTheme } from '../stores/theme'
 import { useRealtime } from '../stores/realtime'
 import { useProjects } from '../stores/projects'
 import { useNotifications } from '../stores/notifications'
 
 const route = useRoute()
 const router = useRouter()
-const { t, locale } = useI18n()
+const { t } = useI18n()
 const { user, todoCount, toast, appVersion, logout, changePassword, refreshTodoCount, showToast } = useAuth()
-const { isDark, toggleTheme } = useTheme()
 const { isOnline, sseState, connect, disconnect, onEvent } = useRealtime()
 const {
   visibleProjects, activeProjectId, activeProject,

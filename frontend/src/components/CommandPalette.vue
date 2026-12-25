@@ -51,46 +51,40 @@
 
 <script setup>
 import { ref, computed, watch, nextTick } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
   Search, LayoutDashboard, KanbanSquare, GitPullRequestArrow, CalendarDays,
   Users, ShieldCheck, BellRing, Webhook, Zap, UserCircle, Sun, Moon, Plus,
-  Gauge, Layers, FileCheck2,
+  Gauge, Layers, FileCheck2, Settings,
 } from 'lucide-vue-next'
-import { useAuth } from '../stores/auth'
 import { useTheme } from '../stores/theme'
 
 const props = defineProps({ open: { type: Boolean, default: false } })
 const emit = defineEmits(['close'])
 
+const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
-const { user } = useAuth()
 const { isDark, toggleTheme } = useTheme()
 
 const query = ref('')
 const activeIndex = ref(0)
 const inputRef = ref(null)
 
+const isAdminPortal = computed(() => route.path.startsWith('/admin'))
+
 const commands = computed(() => {
-  const list = [
-    { id: 'go-dashboard', label: t('cmd.goDashboard'), hint: t('cmd.hintPage'), icon: LayoutDashboard, action: () => router.push('/dashboard') },
-    { id: 'go-tasks', label: t('cmd.goTasks'), hint: t('cmd.hintPage'), icon: KanbanSquare, action: () => router.push('/tasks') },
-    { id: 'new-task', label: t('cmd.newTask'), hint: t('cmd.hintAction'), icon: Plus, action: () => router.push('/tasks?create=1') },
-    { id: 'go-flows', label: t('cmd.goFlows'), hint: t('cmd.hintPage'), icon: GitPullRequestArrow, action: () => router.push('/flows') },
-    { id: 'go-calendar', label: t('cmd.goCalendar'), hint: t('cmd.hintPage'), icon: CalendarDays, action: () => router.push('/calendar') },
-    { id: 'go-personal', label: t('cmd.goPersonal'), hint: t('cmd.hintPage'), icon: UserCircle, action: () => router.push('/personal') },
-    {
-      id: 'toggle-theme',
-      label: isDark.value ? t('cmd.switchToLight') : t('cmd.switchToDark'),
-      hint: t('cmd.hintTheme'),
-      icon: isDark.value ? Sun : Moon,
-      action: () => toggleTheme(),
-    },
-  ]
-  if (user.value?.is_admin) {
-    list.splice(5, 0,
+  const themeCmd = {
+    id: 'toggle-theme',
+    label: isDark.value ? t('cmd.switchToLight') : t('cmd.switchToDark'),
+    hint: t('cmd.hintTheme'),
+    icon: isDark.value ? Sun : Moon,
+    action: () => toggleTheme(),
+  }
+
+  if (isAdminPortal.value) {
+    return [
       { id: 'go-admin-overview', label: t('cmd.goAdminOverview'), hint: t('cmd.hintAdmin'), icon: Gauge, action: () => router.push('/admin/overview') },
       { id: 'go-admin-members', label: t('cmd.goAdminMembers'), hint: t('cmd.hintAdmin'), icon: Users, action: () => router.push('/admin/members') },
       { id: 'go-admin-projects', label: t('cmd.goAdminProjects'), hint: t('cmd.hintAdmin'), icon: Layers, action: () => router.push('/admin/projects') },
@@ -99,9 +93,20 @@ const commands = computed(() => {
       { id: 'go-admin-channels', label: t('cmd.goAdminChannels'), hint: t('cmd.hintAdmin'), icon: BellRing, action: () => router.push('/admin/channels') },
       { id: 'go-admin-webhooks', label: t('cmd.goAdminWebhooks'), hint: t('cmd.hintAdmin'), icon: Webhook, action: () => router.push('/admin/webhooks') },
       { id: 'go-admin-audit', label: t('cmd.goAdminAudit'), hint: t('cmd.hintAdmin'), icon: ShieldCheck, action: () => router.push('/admin/audit') },
-    )
+      { id: 'go-admin-settings', label: t('cmd.goAdminSettings'), hint: t('cmd.hintAdmin'), icon: Settings, action: () => router.push('/admin/settings') },
+      themeCmd,
+    ]
   }
-  return list
+
+  return [
+    { id: 'go-dashboard', label: t('cmd.goDashboard'), hint: t('cmd.hintPage'), icon: LayoutDashboard, action: () => router.push('/dashboard') },
+    { id: 'go-tasks', label: t('cmd.goTasks'), hint: t('cmd.hintPage'), icon: KanbanSquare, action: () => router.push('/tasks') },
+    { id: 'new-task', label: t('cmd.newTask'), hint: t('cmd.hintAction'), icon: Plus, action: () => router.push('/tasks?create=1') },
+    { id: 'go-flows', label: t('cmd.goFlows'), hint: t('cmd.hintPage'), icon: GitPullRequestArrow, action: () => router.push('/flows') },
+    { id: 'go-calendar', label: t('cmd.goCalendar'), hint: t('cmd.hintPage'), icon: CalendarDays, action: () => router.push('/calendar') },
+    { id: 'go-personal', label: t('cmd.goPersonal'), hint: t('cmd.hintPage'), icon: UserCircle, action: () => router.push('/personal') },
+    themeCmd,
+  ]
 })
 
 const filtered = computed(() => {
