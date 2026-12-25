@@ -85,25 +85,51 @@ func seedDemoData(ctx context.Context, st store.Store, logger *slog.Logger) erro
 		return fmt.Errorf("create demo project: %w", err)
 	}
 
+	// Seed milestones across both spaces
+	ms1, err := st.CreateMilestone(ctx, &store.Milestone{
+		ProjectID:   1,
+		Title:       "v0.3 核心协作交付",
+		Description: "完成通知渠道抽象、团队日历与任务轻量验收闭环",
+		DueDate:     dayOffset(5),
+		Status:      "open",
+		CreatorID:   &lead.ID,
+	})
+	if err != nil {
+		return fmt.Errorf("create demo milestone 1: %w", err)
+	}
+	ms2, err := st.CreateMilestone(ctx, &store.Milestone{
+		ProjectID:   space2.ID,
+		Title:       "春季赛原型答辩",
+		Description: "完成答辩演示脚本与极端低资源环境验证",
+		DueDate:     dayOffset(10),
+		Status:      "open",
+		CreatorID:   &lead.ID,
+	})
+	if err != nil {
+		return fmt.Errorf("create demo milestone 2: %w", err)
+	}
+
 	// Seed realistic tasks across both spaces
 	tasksSpec := []struct {
-		projectID int64
-		title     string
-		desc      string
-		status    string
-		priority  string
-		assignee  *store.User
-		progress  int
-		due       string
-		tags      []string
-		subtasks  []struct {
+		projectID  int64
+		milestone  *store.Milestone
+		title      string
+		desc       string
+		status     string
+		priority   string
+		assignee   *store.User
+		progress   int
+		due        string
+		reviewNote string
+		tags       []string
+		subtasks   []struct {
 			title string
 			done  bool
 		}
 		comment string
 	}{
 		{
-			projectID: 1, title: "完成 v0.3 通知渠道抽象层设计", desc: "优先支持 SMTP 邮件与 OneBot v11 QQ 机器人，并兼容飞书/钉钉/企微。",
+			projectID: 1, milestone: ms1, title: "完成 v0.3 通知渠道抽象层设计", desc: "优先支持 SMTP 邮件与 OneBot v11 QQ 机器人，并兼容飞书/钉钉/企微。",
 			status: "doing", priority: "high", assignee: bob, progress: 60, due: dayOffset(2),
 			tags: []string{"后端", "通知"},
 			subtasks: []struct {
@@ -117,30 +143,31 @@ func seedDemoData(ctx context.Context, st store.Store, logger *slog.Logger) erro
 			comment: "接口定义已评审通过，本周内完成 SMTP + QQ 联调。",
 		},
 		{
-			projectID: 1, title: "优化移动端审批抽屉手势体验", desc: "确保小屏手机单手可快速查看多级审批节点与抄送人。",
-			status: "todo", priority: "medium", assignee: alice, progress: 0, due: dayOffset(4),
-			tags: []string{"前端", "移动端"},
+			projectID: 1, milestone: ms1, title: "优化移动端审批抽屉手势体验", desc: "确保小屏手机单手可快速查看多级审批节点与抄送人。",
+			status: "review", priority: "medium", assignee: alice, progress: 95, due: dayOffset(4),
+			reviewNote: "已完成移动端抽屉适配，请负责人验收",
+			tags:       []string{"前端", "移动端"},
 			subtasks: []struct {
 				title string
 				done  bool
 			}{
-				{"调整抽屉头部操作区间距", false},
-				{"补充窄屏滚动边界测试", false},
+				{"调整抽屉头部操作区间距", true},
+				{"补充窄屏滚动边界测试", true},
 			},
 		},
 		{
-			projectID: 1, title: "配置 Linux 生产环境自动备份与监控", desc: "开启每日 SQLite VACUUM INTO 热备份并保留 14 天快照。",
+			projectID: 1, milestone: ms1, title: "配置 Linux 生产环境自动备份与监控", desc: "开启每日 SQLite VACUUM INTO 热备份并保留 14 天快照。",
 			status: "done", priority: "high", assignee: bob, progress: 100, due: dayOffset(-1),
 			tags:    []string{"运维", "Linux"},
 			comment: "已在 0.5C / 128M 容器验证通过，内存稳定在 27 MiB 以内。",
 		},
 		{
-			projectID: 1, title: "整理本周团队进展与风险周报", desc: "使用一键 Markdown 周报导出功能生成并同步指导老师。",
-			status: "todo", priority: "low", assignee: lead, progress: 20, due: dayOffset(1),
+			projectID: 1, milestone: ms1, title: "整理本周团队进展与风险周报", desc: "使用一键 Markdown 周报导出功能生成并同步指导老师。",
+			status: "doing", priority: "low", assignee: lead, progress: 45, due: dayOffset(-2),
 			tags: []string{"周报"},
 		},
 		{
-			projectID: space2.ID, title: "竞赛答辩 PPT 与现场 Demo 演练", desc: "重点演示多级审批防绕过、无代码自动化与高并发低内存表现。",
+			projectID: space2.ID, milestone: ms2, title: "竞赛答辩 PPT 与现场 Demo 演练", desc: "重点演示多级审批防绕过、无代码自动化与高并发低内存表现。",
 			status: "doing", priority: "high", assignee: lead, progress: 50, due: dayOffset(3),
 			tags: []string{"答辩", "重点"},
 			subtasks: []struct {
@@ -152,7 +179,7 @@ func seedDemoData(ctx context.Context, st store.Store, logger *slog.Logger) erro
 			},
 		},
 		{
-			projectID: space2.ID, title: "采购演示用树莓派与电源模块", desc: "验证 0.25C / 64M 极限部署场景。",
+			projectID: space2.ID, milestone: ms2, title: "采购演示用树莓派与电源模块", desc: "验证 0.25C / 64M 极限部署场景。",
 			status: "done", priority: "medium", assignee: alice, progress: 100, due: dayOffset(-2),
 			tags: []string{"硬件", "预算"},
 		},
@@ -160,8 +187,14 @@ func seedDemoData(ctx context.Context, st store.Store, logger *slog.Logger) erro
 
 	for _, ts := range tasksSpec {
 		assigneeID := ts.assignee.ID
+		var milestoneID *int64
+		if ts.milestone != nil {
+			mid := ts.milestone.ID
+			milestoneID = &mid
+		}
 		created, err := st.CreateTask(ctx, &store.Task{
 			ProjectID:   ts.projectID,
+			MilestoneID: milestoneID,
 			Title:       ts.title,
 			Description: ts.desc,
 			Status:      ts.status,
@@ -170,6 +203,7 @@ func seedDemoData(ctx context.Context, st store.Store, logger *slog.Logger) erro
 			Assignee:    ts.assignee.Name,
 			Progress:    ts.progress,
 			DueDate:     ts.due,
+			ReviewNote:  ts.reviewNote,
 			Tags:        ts.tags,
 			Source:      "manual",
 			CreatorID:   lead.ID,

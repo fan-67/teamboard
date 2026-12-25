@@ -19,23 +19,24 @@
     >
       <!-- Brand Header + Admin Pill -->
       <div class="flex items-center justify-between gap-2 px-2 pb-4">
-        <router-link to="/admin/overview" class="flex items-center gap-2.5 min-w-0" @click="mobileMenuOpen = false">
+        <router-link to="/admin/overview" class="flex items-center gap-2.5 min-w-0 flex-1" @click="mobileMenuOpen = false">
           <div
             class="w-9 h-9 rounded-xl flex items-center justify-center text-xs font-bold text-white shadow-sm shrink-0"
             style="background: linear-gradient(135deg, var(--tb-accent), var(--tb-accent-hover));"
           >TB</div>
-          <div class="min-w-0">
-            <div class="flex items-center gap-1.5">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between gap-1.5">
               <span class="text-[15px] font-semibold tracking-tight leading-tight truncate">TeamBoard</span>
-              <span class="text-[10px] font-mono px-1 py-0.5 rounded" style="background: var(--tb-subtle); color: var(--tb-text-muted);">v{{ appVersion || '0.2.2' }}</span>
+              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded shrink-0" style="background: var(--tb-subtle); color: var(--tb-text-muted);">v{{ appVersion || '0.3.2' }}</span>
             </div>
-            <div class="text-[11px] truncate mt-0.5" style="color: var(--tb-text-muted);">{{ t('shell.adminSubtitle') }}</div>
+            <div class="mt-0.5">
+              <span
+                class="inline-flex text-[10px] font-semibold px-1.5 py-0.5 rounded-md leading-none"
+                style="background: var(--tb-accent-soft); color: var(--tb-accent-text);"
+              >{{ t('shell.adminConsole') }}</span>
+            </div>
           </div>
         </router-link>
-        <span
-          class="text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0"
-          style="background: var(--tb-accent-soft); color: var(--tb-accent-text);"
-        >{{ t('shell.adminConsole') }}</span>
       </div>
 
       <!-- Command Search Pill -->

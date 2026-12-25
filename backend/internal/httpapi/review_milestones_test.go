@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -412,5 +413,215 @@ func TestMilestonesAndProgressAnalytics(t *testing.T) {
 	}
 	if reloadedTask.MilestoneID != nil || reloadedTask.MilestoneTitle != "" {
 		t.Fatalf("expected milestone_id cleared after milestone delete, got %+v", reloadedTask)
+	}
+}
+
+func TestTaskReviewEdgeCasesAndConcurrency(t *testing.T) {
+	_, h, st := newTestServer(t)
+	adminCookie := loginCookie(t, h, "admin", "admin123456")
+
+	leadID, leadCookie := createUserWithRole(t, h, adminCookie, "race_lead", "验收负责人", "负责人", "20260401")
+	mem1ID, mem1Cookie := createUserWithRole(t, h, adminCookie, "race_mem1", "开发成员一", "成员", "20260402")
+	_, mem2Cookie := createUserWithRole(t, h, adminCookie, "race_mem2", "开发成员二", "成员", "20260403")
+	_ = leadID
+
+	// 1. Concurrent double-review race: 10 goroutines race on POST /api/tasks/{id}/review.
+	rec := doJSON(h, "POST", "/api/tasks", map[string]any{
+		"title":       "并发验收防重入任务",
+		"status":      "doing",
+		"progress":    70,
+		"assignee_id": mem1ID,
+	}, mem1Cookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create race task failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var raceTask store.Task
+	_ = json.Unmarshal(rec.Body.Bytes(), &raceTask)
+
+	rec = doJSON(h, "POST", fmt.Sprintf("/api/tasks/%d/submit-review", raceTask.ID), map[string]any{
+		"note": "请求并发验收",
+	}, mem1Cookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("submit race task failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	const racers = 10
+	startCh := make(chan struct{})
+	codes := make(chan int, racers)
+	var wg sync.WaitGroup
+	for i := 0; i < racers; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			<-startCh
+			cookie := leadCookie
+			if idx%2 == 1 {
+				cookie = adminCookie
+			}
+			decision := "approve"
+			if idx%3 == 0 {
+				decision = "reject"
+			}
+			r := doJSON(h, "POST", fmt.Sprintf("/api/tasks/%d/review", raceTask.ID), map[string]any{
+				"decision": decision,
+				"note":     fmt.Sprintf("racer-%d", idx),
+			}, cookie)
+			codes <- r.Code
+		}(i)
+	}
+	close(startCh)
+	wg.Wait()
+	close(codes)
+
+	okCount := 0
+	conflictOrBadCount := 0
+	for code := range codes {
+		switch code {
+		case http.StatusOK:
+			okCount++
+		case http.StatusBadRequest, http.StatusConflict:
+			conflictOrBadCount++
+		default:
+			t.Fatalf("unexpected status code in concurrent review race: %d", code)
+		}
+	}
+	if okCount != 1 || conflictOrBadCount != racers-1 {
+		t.Fatalf("expected exactly 1 winner and %d rejected/conflicted, got ok=%d conflictOrBad=%d", racers-1, okCount, conflictOrBadCount)
+	}
+
+	// 2. Cross-project milestone mismatch (Project 1 task referencing Project 2 milestone -> 422).
+	rec = doJSON(h, "POST", "/api/projects", map[string]any{
+		"name":     "第二空间",
+		"key_code": "PROJ2",
+	}, adminCookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create project 2 failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var proj2 store.Project
+	_ = json.Unmarshal(rec.Body.Bytes(), &proj2)
+
+	rec = doJSON(h, "POST", "/api/milestones", map[string]any{
+		"project_id": proj2.ID,
+		"title":      "空间2里程碑",
+	}, leadCookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create milestone in project 2 failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var msProj2 store.Milestone
+	_ = json.Unmarshal(rec.Body.Bytes(), &msProj2)
+
+	// Create task in project 1 with project 2 milestone -> 422.
+	rec = doJSON(h, "POST", "/api/tasks", map[string]any{
+		"project_id":   1,
+		"milestone_id": msProj2.ID,
+		"title":        "跨空间里程碑创建",
+	}, leadCookie)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 for cross-project milestone on create, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Update existing task in project 1 with project 2 milestone -> 422.
+	rec = doJSON(h, "POST", "/api/tasks", map[string]any{
+		"project_id": 1,
+		"title":      "空间1普通任务",
+	}, mem1Cookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create task in project 1 failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var proj1Task store.Task
+	_ = json.Unmarshal(rec.Body.Bytes(), &proj1Task)
+
+	rec = doJSON(h, "PUT", fmt.Sprintf("/api/tasks/%d", proj1Task.ID), map[string]any{
+		"project_id":   1,
+		"milestone_id": msProj2.ID,
+		"title":        proj1Task.Title,
+		"status":       "doing",
+	}, mem1Cookie)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 for cross-project milestone on update, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 3. RBAC & Anti-Bypass checks.
+	// Member attempting to reopen an accepted done task when task_review_required=true -> 403.
+	doneTask, err := st.CreateTask(context.Background(), &store.Task{
+		ProjectID:  1,
+		Title:      "已验收任务不可重开",
+		AssigneeID: &mem1ID,
+		Status:     "done",
+		Progress:   100,
+		Priority:   "medium",
+		Source:     "manual",
+		CreatorID:  mem1ID,
+	})
+	if err != nil {
+		t.Fatalf("seed done task: %v", err)
+	}
+	rec = doJSON(h, "PUT", fmt.Sprintf("/api/tasks/%d", doneTask.ID), map[string]any{
+		"title":    doneTask.Title,
+		"status":   "doing",
+		"progress": 50,
+	}, mem1Cookie)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 reopening done task as member, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Member attempting DELETE on another user's task -> 403.
+	rec = doJSON(h, "DELETE", fmt.Sprintf("/api/tasks/%d", proj1Task.ID), nil, mem2Cookie)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 deleting another user's task, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Lead (non-admin) attempting PUT /api/admin/settings -> 403.
+	rec = doJSON(h, "PUT", "/api/admin/settings", map[string]any{"task_review_required": false}, leadCookie)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for lead updating admin settings, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Member attempting GET /api/stats/progress, POST /api/milestones, PUT /api/admin/settings -> 403.
+	if r := doJSON(h, "GET", "/api/stats/progress", nil, mem1Cookie); r.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for member GET /api/stats/progress, got %d %s", r.Code, r.Body.String())
+	}
+	if r := doJSON(h, "POST", "/api/milestones", map[string]any{"title": "m"}, mem1Cookie); r.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for member POST /api/milestones, got %d %s", r.Code, r.Body.String())
+	}
+	if r := doJSON(h, "PUT", "/api/admin/settings", map[string]any{"task_review_required": false}, mem1Cookie); r.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for member PUT /api/admin/settings, got %d %s", r.Code, r.Body.String())
+	}
+
+	// 4. Delete Milestone Unlinking.
+	rec = doJSON(h, "POST", "/api/milestones", map[string]any{
+		"project_id": 1,
+		"title":      "待删除里程碑",
+	}, leadCookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create milestone in project 1 failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var msProj1 store.Milestone
+	_ = json.Unmarshal(rec.Body.Bytes(), &msProj1)
+
+	rec = doJSON(h, "PUT", fmt.Sprintf("/api/tasks/%d", proj1Task.ID), map[string]any{
+		"project_id":   1,
+		"milestone_id": msProj1.ID,
+		"title":        proj1Task.Title,
+		"status":       "doing",
+		"progress":     30,
+	}, mem1Cookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("attach task to milestone failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSON(h, "DELETE", fmt.Sprintf("/api/milestones/%d", msProj1.ID), nil, leadCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delete milestone failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSON(h, "GET", fmt.Sprintf("/api/tasks/%d", proj1Task.ID), nil, mem1Cookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected task to remain after milestone delete, got %d %s", rec.Code, rec.Body.String())
+	}
+	var afterUnlink store.Task
+	_ = json.Unmarshal(rec.Body.Bytes(), &afterUnlink)
+	if afterUnlink.MilestoneID != nil || afterUnlink.MilestoneTitle != "" {
+		t.Fatalf("expected milestone unlinked after delete, got %+v", afterUnlink)
 	}
 }

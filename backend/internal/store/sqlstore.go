@@ -658,14 +658,18 @@ func (s *SQLStore) UpdateTask(ctx context.Context, t *Task) (*Task, error) {
 func (s *SQLStore) UpdateTaskReviewState(ctx context.Context, taskID int64, status, reviewNote string, reviewedBy *int64, reviewedAt string, progress int) (*Task, error) {
 	now := time.Now().UTC().Format(time.RFC3339)
 	finished := ""
+	condition := "status <> 'done'"
 	if status == "done" {
 		progress = 100
 		finished = now
+		condition = "status = 'review'"
+	} else if status != "review" {
+		condition = "status = 'review'"
 	}
 	res, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind(`
 		UPDATE tasks
 		SET status = ?, review_note = ?, reviewed_by = ?, reviewed_at = ?, progress = ?, updated_at = ?, finished_at = ?
-		WHERE id = ? AND is_deleted = 0`),
+		WHERE id = ? AND is_deleted = 0 AND `+condition),
 		status, reviewNote, nullableID(reviewedBy), reviewedAt, progress, now, finished, taskID,
 	)
 	if err != nil {
@@ -673,7 +677,16 @@ func (s *SQLStore) UpdateTaskReviewState(ctx context.Context, taskID int64, stat
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
-		return nil, ErrNotFound
+		var exists int
+		checkErr := s.readDB.QueryRowContext(ctx, s.dialect.Rebind(
+			"SELECT 1 FROM tasks WHERE id = ? AND is_deleted = 0"), taskID).Scan(&exists)
+		if errors.Is(checkErr, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		if checkErr != nil {
+			return nil, checkErr
+		}
+		return nil, ErrInvalidState
 	}
 	return s.GetTask(ctx, taskID)
 }

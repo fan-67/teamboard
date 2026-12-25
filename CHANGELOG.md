@@ -2,6 +2,24 @@
 
 All notable changes to **TeamBoard** are documented in this file.
 
+## [v0.3.2] - 2026-12-25
+
+### Added
+- **Full `en-US` / `zh-CN` Localization (`vue-i18n`)**: Complete bilingual UI across Workspace, Admin Console, Auth, and Setup views, backed by `npm run check:i18n` (1:1 key parity + `@intlify/message-compiler` syntax validation in CI) and English-default repository docs (`README.md`, `CONTRIBUTING.md`, `SECURITY.md`, with `README.zh-CN.md`).
+- **3-Role Workspace & Lightweight Task Review Workflow**:
+  - 4-state task flow (`todo` → `doing` → `review` → `done`) with configurable `task_review_required` toggle in Admin Console (`GET /api/settings`, `PUT /api/admin/settings`).
+  - Atomic compare-and-swap review transitions (`POST /api/tasks/{id}/submit-review`, `POST /api/tasks/{id}/review`) preventing double-review races, plus cross-project milestone validation and full PostgreSQL 17 smoke test coverage.
+- **Milestones & Zero-Dependency Progress Dashboard (`/progress` & `/admin/overview`)**:
+  - Milestones CRUD (`GET/POST/PUT/DELETE /api/milestones`) and `GET /api/stats/progress` analytics powering segmented project progress bars, milestone attainment cards, member completion breakdown, overdue/48h due-soon alerts, and an inline pending-review queue.
+- **Automated Screenshot Workflow**: Zero-dependency Node 22+ headless Chromium CDP script (`scripts/capture-screenshots.mjs`) and `.github/workflows/screenshots.yml` (`workflow_dispatch`) backed by enriched `teamboard seed-demo` data.
+
+### Improved
+- **Portal Isolation & Flat 2-Column UX**: Login-time portal branching (`Workspace` vs `Admin Console`), strict portal isolation (dedicated `/admin/settings`, scoped `⌘K`, zero cross-console switch links), flattened pure left-right shell layout with fixed bottom-left account/settings footer, action-first Today home, and list-first Tasks view (`All` / `Assigned to me`).
+- **Thin `internal/service` Layer & Flow-Task Unlocking**: Extracted task/role/analytics business logic into `backend/internal/service/` and lifted the legacy `source == "flow"` hard edit/delete lock on flow-derived tasks.
+
+### Fixed
+- Escaped `@` characters in `frontend/src/i18n/locales/admin.js` that caused `vue-i18n` linked-message parse errors when opening the Edit/Add/Reset drawers in `/admin/members`.
+
 ## [v0.3.1] - 2026-12-21
 
 ### Security

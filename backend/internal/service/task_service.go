@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 	"time"
 
@@ -139,7 +140,7 @@ func (s *TaskService) validateMilestone(ctx context.Context, milestoneID *int64,
 		return ErrUnavailable("校验里程碑失败")
 	}
 	if m.ProjectID != projectID {
-		return ErrValidation("目标里程碑不属于当前项目空间")
+		return ErrValidation("里程碑与任务所属项目空间不一致")
 	}
 	return nil
 }
@@ -277,6 +278,9 @@ func (s *TaskService) SubmitForReview(ctx context.Context, cur *store.User, task
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, ErrNotFound("任务不存在")
 		}
+		if errors.Is(err, store.ErrInvalidState) {
+			return nil, ErrBadRequest("已完成的任务无需重复提交验收")
+		}
 		return nil, ErrUnavailable("提交验收失败")
 	}
 	return updated, nil
@@ -324,6 +328,9 @@ func (s *TaskService) ReviewTask(ctx context.Context, cur *store.User, taskID in
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, ErrNotFound("任务不存在")
+		}
+		if errors.Is(err, store.ErrInvalidState) {
+			return nil, &DomainError{Code: http.StatusConflict, Message: "该任务已被其他验收人处理，请刷新后重试"}
 		}
 		return nil, ErrUnavailable("验收操作失败")
 	}

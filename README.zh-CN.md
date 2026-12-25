@@ -10,10 +10,13 @@
 
 ## 界面预览
 
-### 前台协作工作台 · 总览看板（支持跟随系统亮/暗色）
-![总览看板](docs/screenshots/dashboard-dark.png)
+### 前台协作工作台 · 今日待办与快捷验收（支持跟随系统亮/暗色、中英双语）
+![今日待办](docs/screenshots/dashboard-dark.png)
 
-### 独立管理后台 · 系统概览与模块入口
+### 负责人专属 · 项目整体进度、里程碑与成员完成度
+![项目进度](docs/screenshots/progress-dark.png)
+
+### 独立管理后台 · 全局进度大盘与任务验收策略
 ![管理后台概览](docs/screenshots/admin-overview-dark.png)
 
 ### 独立管理后台 · 企业级审批模板与固定审批链
@@ -127,7 +130,7 @@ docker run -d --name teamboard --restart unless-stopped \
 从 [Releases](../../releases) 下载对应平台产物（`linux-amd64` / `linux-arm64` / `darwin-arm64` / `windows-amd64`）并校验 `SHA256SUMS.txt`：
 
 ```bash
-VERSION=v0.3.1
+VERSION=v0.3.2
 chmod +x "teamboard-${VERSION}-linux-amd64"
 # 生产环境请配置强随机 SECRET_KEY（>=32 字符）
 APP_ENV=production SECRET_KEY="$(openssl rand -hex 32)" "./teamboard-${VERSION}-linux-amd64" serve

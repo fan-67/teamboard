@@ -10,10 +10,13 @@ A lightweight, single-binary, Linux-first, multi-database open-source team colla
 
 ## Screenshots
 
-### Workspace (System-Follow Light & Dark Themes, EN / 中文)
+### Workspace Today & Pending Actions (System-Follow Light & Dark Themes, EN / 中文)
 ![Workspace](docs/screenshots/dashboard-dark.png)
 
-### Dedicated Admin Console Overview
+### Lead Project Progress, Milestones & Member Completion
+![Project Progress](docs/screenshots/progress-dark.png)
+
+### Dedicated Admin Console Overview & Review Policy
 ![Admin Console](docs/screenshots/admin-overview-dark.png)
 
 ### Enterprise Approval Templates & Fixed Chains
@@ -86,7 +89,7 @@ docker run -d --name teamboard --restart unless-stopped \
 Download from [Releases](../../releases) (`linux-amd64`, `linux-arm64`, `darwin-arm64`, `windows-amd64`):
 
 ```bash
-VERSION=v0.3.1
+VERSION=v0.3.2
 chmod +x "teamboard-${VERSION}-linux-amd64"
 APP_ENV=production SECRET_KEY="$(openssl rand -hex 32)" "./teamboard-${VERSION}-linux-amd64" serve
 ```

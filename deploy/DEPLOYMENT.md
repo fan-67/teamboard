@@ -12,7 +12,7 @@ sudo useradd -r -s /usr/sbin/nologin teamboard
 sudo mkdir -p /opt/teamboard/{data,backups}
 
 # 2. 下载 Release 二进制并校验 SHA256
-VERSION=v0.3.1
+VERSION=v0.3.2
 sudo curl -fsSL -o /opt/teamboard/teamboard \
   "https://github.com/fan-67/teamboard/releases/latest/download/teamboard-${VERSION}-linux-amd64"
 sudo chmod +x /opt/teamboard/teamboard
