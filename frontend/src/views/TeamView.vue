@@ -9,10 +9,13 @@
 
     <template v-else>
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <input v-model="keyword" type="text" :placeholder="t('team.searchPlaceholder')" class="tb-input !py-1.5 sm:!w-64" />
-        <button type="button" class="tb-btn-primary shrink-0" @click="openAdd">
-          <Plus class="w-3.5 h-3.5" />{{ t('team.addMember') }}
-        </button>
+        <h1 class="text-xl font-semibold tracking-tight">{{ t('nav.adminMembers') }}</h1>
+        <div class="flex flex-col sm:flex-row sm:items-center gap-2.5">
+          <input v-model="keyword" type="text" :placeholder="t('team.searchPlaceholder')" class="tb-input !py-1.5 sm:!w-64" />
+          <button type="button" class="tb-btn-primary shrink-0" @click="openAdd">
+            <Plus class="w-3.5 h-3.5" />{{ t('team.addMember') }}
+          </button>
+        </div>
       </div>
 
       <!-- Password Reset Result Banner -->

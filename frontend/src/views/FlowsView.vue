@@ -1,7 +1,19 @@
 <template>
   <div class="space-y-4">
-    <!-- Tabs + Action -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <!-- Page Header -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h1 class="text-xl font-semibold tracking-tight">{{ t('nav.flows') }}</h1>
+      <button
+        type="button"
+        class="tb-btn-primary shrink-0"
+        @click="openLaunch(null)"
+      >
+        <Plus class="w-3.5 h-3.5" />{{ t('flows.launchFlow') }}
+      </button>
+    </div>
+
+    <!-- Tabs -->
+    <div class="flex items-center">
       <div class="inline-flex p-0.5 rounded-lg border text-xs overflow-x-auto max-w-full" style="background: var(--tb-surface); border-color: var(--tb-border);">
         <button
           v-for="tab in tabs"
@@ -15,22 +27,6 @@
         >
           <span>{{ tab.label }}</span>
           <span v-if="tab.key === 'todo' && todoCount > 0" class="font-mono px-1.5 rounded-full text-[10px]" style="background: var(--tb-warning-soft); color: var(--tb-warning);">{{ todoCount }}</span>
-        </button>
-      </div>
-      <div class="flex items-center gap-2 shrink-0">
-        <router-link
-          v-if="user?.is_admin"
-          to="/admin/templates"
-          class="tb-btn-ghost shrink-0 text-xs"
-        >
-          {{ t('flows.manageTemplates') }}
-        </router-link>
-        <button
-          type="button"
-          class="tb-btn-primary shrink-0"
-          @click="openLaunch(null)"
-        >
-          <Plus class="w-3.5 h-3.5" />{{ t('flows.launchFlow') }}
         </button>
       </div>
     </div>

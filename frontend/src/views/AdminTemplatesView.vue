@@ -1,9 +1,9 @@
 <template>
   <div class="space-y-4">
     <!-- Header -->
-    <div class="tb-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div class="space-y-0.5">
-        <div class="text-sm font-semibold">{{ t('templates.title') }}</div>
+        <h1 class="text-xl font-semibold tracking-tight">{{ t('nav.adminTemplates') }}</h1>
         <p class="text-xs" style="color: var(--tb-text-muted);">
           {{ t('templates.subtitle', { total: adminTemplates.length, active: activeAdminTplCount }) }}
         </p>

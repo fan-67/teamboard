@@ -1,5 +1,6 @@
 <template>
   <div class="max-w-2xl space-y-5">
+    <h1 class="text-xl font-semibold tracking-tight">{{ t('nav.personal') }}</h1>
     <div class="tb-card p-5 space-y-4">
       <div class="flex items-center gap-3.5">
         <div

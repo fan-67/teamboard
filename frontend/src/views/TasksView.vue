@@ -1,5 +1,18 @@
 <template>
   <div class="space-y-4">
+    <!-- Page Header -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h1 class="text-xl font-semibold tracking-tight">{{ t('nav.tasks') }}</h1>
+      <div class="flex items-center gap-2.5">
+        <button type="button" class="tb-btn-ghost" @click="exportOpen = true">
+          <Download class="w-4 h-4" />{{ t('tasks.exportReport') }}
+        </button>
+        <button type="button" class="tb-btn-primary" @click="openCreate('todo')">
+          <Plus class="w-4 h-4" />{{ t('tasks.newTask') }}
+        </button>
+      </div>
+    </div>
+
     <!-- Toolbar -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div class="flex flex-wrap items-center gap-2.5 flex-1">
@@ -50,12 +63,6 @@
             @click="viewMode = 'kanban'"
           >{{ t('tasks.viewKanban') }}</button>
         </div>
-        <button type="button" class="tb-btn-ghost" @click="exportOpen = true">
-          <Download class="w-4 h-4" />{{ t('tasks.exportReport') }}
-        </button>
-        <button type="button" class="tb-btn-primary" @click="openCreate('todo')">
-          <Plus class="w-4 h-4" />{{ t('tasks.newTask') }}
-        </button>
       </div>
     </div>
 

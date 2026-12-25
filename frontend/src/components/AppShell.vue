@@ -1,5 +1,5 @@
 <template>
-  <div class="min-h-screen flex" style="background: var(--tb-shell); color: var(--tb-text);">
+  <div class="min-h-screen flex" style="background: var(--tb-bg); color: var(--tb-text);">
     <!-- Mobile Sidebar Backdrop -->
     <Transition name="tb-fade">
       <div
@@ -9,13 +9,13 @@
       />
     </Transition>
 
-    <!-- Sidebar (floats seamlessly on soft shell background) -->
+    <!-- Sidebar -->
     <aside
       :class="[
-        'fixed inset-y-0 left-0 z-40 w-[244px] flex flex-col transition-transform duration-200 lg:static lg:translate-x-0 shrink-0 px-3.5 py-4',
-        mobileMenuOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full',
+        'fixed inset-y-0 left-0 z-40 w-[240px] flex flex-col transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 shrink-0 px-3.5 py-4 border-r',
+        mobileMenuOpen ? 'translate-x-0 shadow-2xl lg:shadow-none' : '-translate-x-full',
       ]"
-      style="background: var(--tb-shell);"
+      style="background: var(--tb-shell); border-color: var(--tb-border);"
     >
       <!-- Brand Header -->
       <div class="flex items-center justify-between px-2 pb-4">
@@ -96,16 +96,35 @@
         </Transition>
       </div>
 
-      <!-- Command Search Pill -->
-      <button
-        type="button"
-        class="w-full flex items-center justify-between gap-2 px-3 py-2.5 mb-5 rounded-xl text-[13px] cursor-pointer transition-colors"
-        style="background: var(--tb-surface); color: var(--tb-text-muted); box-shadow: var(--tb-shadow-sm);"
-        @click="cmdOpen = true"
-      >
-        <span class="flex items-center gap-2 truncate"><Search class="w-4 h-4 shrink-0" /><span>{{ t('shell.searchOrCmd') }}</span></span>
-        <kbd class="font-mono text-[11px] px-1.5 py-0.5 rounded-md shrink-0" style="background: var(--tb-subtle); color: var(--tb-text-secondary);">⌘K</kbd>
-      </button>
+      <!-- Command Search Pill + Notification Bell -->
+      <div class="flex items-center gap-2 mb-5">
+        <button
+          type="button"
+          class="flex-1 min-w-0 flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[13px] cursor-pointer transition-colors"
+          style="background: var(--tb-surface); color: var(--tb-text-muted); box-shadow: var(--tb-shadow-sm);"
+          @click="cmdOpen = true"
+        >
+          <span class="flex items-center gap-2 truncate"><Search class="w-4 h-4 shrink-0" /><span class="truncate">{{ t('shell.searchOrCmd') }}</span></span>
+          <kbd class="font-mono text-[11px] px-1.5 py-0.5 rounded-md shrink-0" style="background: var(--tb-subtle); color: var(--tb-text-secondary);">⌘K</kbd>
+        </button>
+
+        <button
+          type="button"
+          data-notif-trigger
+          class="relative p-2 rounded-xl border cursor-pointer transition-colors hover:bg-[var(--tb-surface)] shrink-0"
+          style="background: var(--tb-surface); border-color: var(--tb-border); color: var(--tb-text-secondary); box-shadow: var(--tb-shadow-sm);"
+          :title="t('shell.notificationsTitle')"
+          :aria-label="t('shell.notificationsTitle')"
+          @click.stop="toggleNotifications"
+        >
+          <Bell class="w-4 h-4" />
+          <span
+            v-if="unreadCount > 0"
+            class="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full text-[10px] font-mono font-semibold flex items-center justify-center text-white"
+            style="background: var(--tb-accent);"
+          >{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
+        </button>
+      </div>
 
       <!-- Navigation -->
       <nav class="flex-1 overflow-y-auto space-y-6 text-[13.5px]">
@@ -136,10 +155,12 @@
       </nav>
 
       <!-- User Footer Card -->
-      <div class="pt-4 mt-auto">
+      <div class="pt-3 mt-auto border-t" style="border-color: var(--tb-border);">
         <div
-          class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl"
-          style="background: var(--tb-surface); box-shadow: var(--tb-shadow-sm);"
+          class="flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border transition-colors"
+          :style="isActive('/personal')
+            ? 'background: var(--tb-surface); border-color: var(--tb-accent); box-shadow: var(--tb-shadow-sm);'
+            : 'background: var(--tb-surface); border-color: transparent; box-shadow: var(--tb-shadow-sm);'"
         >
           <router-link to="/personal" class="flex items-center gap-2.5 min-w-0 flex-1" @click="mobileMenuOpen = false">
             <div
@@ -151,179 +172,173 @@
               <div class="text-[11px] truncate" style="color: var(--tb-text-muted);">{{ user?.role || t('shell.defaultRole') }}</div>
             </div>
           </router-link>
-          <button
-            type="button"
-            class="p-1.5 rounded-lg cursor-pointer transition-colors hover:bg-[var(--tb-subtle)]"
-            style="color: var(--tb-text-muted);"
-            :title="t('shell.logout')"
-            @click="onLogout"
-          >
-            <LogOut class="w-4 h-4" />
-          </button>
+          <div class="flex items-center gap-0.5 shrink-0">
+            <router-link
+              to="/personal"
+              class="p-1.5 rounded-lg cursor-pointer transition-colors hover:bg-[var(--tb-subtle)]"
+              :style="isActive('/personal')
+                ? 'background: var(--tb-accent-soft); color: var(--tb-accent-text);'
+                : 'color: var(--tb-text-muted);'"
+              :title="t('shell.personalSettings')"
+              :aria-label="t('shell.personalSettings')"
+              @click="mobileMenuOpen = false"
+            >
+              <Settings class="w-4 h-4" />
+            </router-link>
+            <button
+              type="button"
+              class="p-1.5 rounded-lg cursor-pointer transition-colors hover:bg-[var(--tb-subtle)]"
+              style="color: var(--tb-text-muted);"
+              :title="t('shell.logout')"
+              :aria-label="t('shell.logout')"
+              @click="onLogout"
+            >
+              <LogOut class="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </div>
     </aside>
 
-    <!-- Inset Floating Workspace Panel (distinct modern SaaS feel) -->
-    <div class="flex-1 flex flex-col min-w-0 lg:p-2.5 lg:pl-0">
+    <!-- Notifications Popover (anchored right of sidebar on desktop, top bar on mobile) -->
+    <Transition name="tb-fade">
       <div
-        class="flex-1 flex flex-col min-w-0 lg:rounded-2xl overflow-hidden"
-        style="background: var(--tb-bg); box-shadow: var(--tb-shadow-sm);"
+        v-if="notifOpen"
+        ref="notifMenuRef"
+        class="fixed left-3 right-3 top-14 lg:left-[248px] lg:right-auto lg:top-16 lg:w-[360px] z-50 rounded-2xl border shadow-2xl overflow-hidden"
+        style="background: var(--tb-surface-elevated); border-color: var(--tb-border-strong);"
       >
-        <!-- Top Bar -->
-        <header
-          class="h-14 sm:h-16 px-4 sm:px-7 flex items-center justify-between gap-3 border-b sticky top-0 z-20 shrink-0 backdrop-blur-md"
-          style="background: color-mix(in srgb, var(--tb-bg) 88%, transparent); border-color: var(--tb-border);"
-        >
-          <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <button
-              type="button"
-              class="p-2 -ml-1 rounded-xl lg:hidden cursor-pointer hover:bg-[var(--tb-hover)]"
-              style="color: var(--tb-text-secondary);"
-              :aria-label="t('shell.openMenu')"
-              @click="mobileMenuOpen = true"
-            >
-              <Menu class="w-5 h-5" />
-            </button>
-            <div class="flex items-center gap-2 min-w-0">
-              <span class="text-[13px] hidden sm:inline" style="color: var(--tb-text-muted);">{{ t('shell.workspaceBreadcrumb') }}</span>
-              <span class="text-[13px] hidden sm:inline" style="color: var(--tb-border-strong);">/</span>
-              <h1 class="text-[15px] sm:text-base font-semibold tracking-tight truncate">{{ pageTitle }}</h1>
-            </div>
-            <!-- Compact Mobile Space Selector -->
-            <select
-              v-if="visibleProjects.length > 1"
-              :value="activeProjectId"
-              :aria-label="t('shell.switchSpace')"
-              class="lg:hidden text-[11px] font-medium px-2 py-1 rounded-lg border max-w-[112px] truncate outline-none"
-              style="background: var(--tb-surface); border-color: var(--tb-border); color: var(--tb-text-secondary);"
-              @change="setActiveProject(Number($event.target.value))"
-            >
-              <option :value="0">{{ t('shell.allSpaces') }}</option>
-              <option v-for="p in visibleProjects" :key="p.id" :value="p.id">{{ p.name }}</option>
-            </select>
+        <div class="flex items-center justify-between px-4 py-3 border-b" style="border-color: var(--tb-border);">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-semibold">{{ t('shell.notifications') }}</span>
+            <span
+              v-if="unreadCount > 0"
+              class="text-[10px] font-mono px-1.5 py-0.5 rounded-full"
+              style="background: var(--tb-accent-soft); color: var(--tb-accent-text);"
+            >{{ t('shell.unreadCount', { count: unreadCount }) }}</span>
           </div>
-
-          <div class="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              class="p-2 sm:hidden rounded-xl cursor-pointer hover:bg-[var(--tb-hover)]"
-              style="color: var(--tb-text-secondary);"
-              :aria-label="t('common.search')"
-              @click="cmdOpen = true"
-            >
-              <Search class="w-[18px] h-[18px]" />
-            </button>
-
-            <!-- Notifications Bell -->
-            <div class="relative" ref="notifMenuRef">
-              <button
-                type="button"
-                class="relative p-2 sm:px-2.5 sm:py-1.5 rounded-xl border cursor-pointer transition-colors hover:bg-[var(--tb-subtle)]"
-                style="background: var(--tb-surface); border-color: var(--tb-border-strong); color: var(--tb-text-secondary);"
-                :aria-label="t('shell.notificationsTitle')"
-                @click.stop="toggleNotifications"
-              >
-                <Bell class="w-4 h-4" />
-                <span
-                  v-if="unreadCount > 0"
-                  class="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full text-[10px] font-mono font-semibold flex items-center justify-center text-white"
-                  style="background: var(--tb-accent);"
-                >{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
-              </button>
-
-              <Transition name="tb-fade">
-                <div
-                  v-if="notifOpen"
-                  class="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-16 sm:top-full sm:mt-2 sm:w-[360px] z-50 rounded-2xl border shadow-2xl overflow-hidden"
-                  style="background: var(--tb-surface-elevated); border-color: var(--tb-border-strong);"
-                >
-                  <div class="flex items-center justify-between px-4 py-3 border-b" style="border-color: var(--tb-border);">
-                    <div class="flex items-center gap-2">
-                      <span class="text-xs font-semibold">{{ t('shell.notifications') }}</span>
-                      <span
-                        v-if="unreadCount > 0"
-                        class="text-[10px] font-mono px-1.5 py-0.5 rounded-full"
-                        style="background: var(--tb-accent-soft); color: var(--tb-accent-text);"
-                      >{{ t('shell.unreadCount', { count: unreadCount }) }}</span>
-                    </div>
-                    <button
-                      v-if="unreadCount > 0"
-                      type="button"
-                      class="text-[11px] font-medium flex items-center gap-1 cursor-pointer hover:opacity-80"
-                      style="color: var(--tb-accent-text);"
-                      @click="markAllRead"
-                    >
-                      <CheckCheck class="w-3.5 h-3.5" />{{ t('shell.markAllRead') }}
-                    </button>
-                  </div>
-
-                  <div class="max-h-[62vh] sm:max-h-[380px] overflow-y-auto divide-y" style="border-color: var(--tb-border);">
-                    <div v-if="notifLoading && notifications.length === 0" class="py-10 text-center text-xs" style="color: var(--tb-text-muted);">
-                      {{ t('shell.loadingNotifications') }}
-                    </div>
-                    <div v-else-if="notifications.length === 0" class="py-10 text-center text-xs" style="color: var(--tb-text-muted);">
-                      {{ t('shell.noNotifications') }}
-                    </div>
-                    <button
-                      v-for="n in notifications"
-                      :key="n.id"
-                      type="button"
-                      class="w-full text-left px-4 py-3 flex items-start gap-2.5 cursor-pointer transition-colors hover:bg-[var(--tb-subtle)]"
-                      :style="!n.is_read ? 'background: color-mix(in srgb, var(--tb-accent-soft) 35%, transparent);' : ''"
-                      @click="onClickNotif(n)"
-                    >
-                      <span
-                        class="w-2 h-2 rounded-full mt-1.5 shrink-0"
-                        :style="!n.is_read ? 'background: var(--tb-accent);' : 'background: transparent;'"
-                      />
-                      <div class="min-w-0 flex-1 space-y-0.5">
-                        <div class="text-xs font-medium leading-snug">{{ n.title }}</div>
-                        <div v-if="n.body" class="text-[11px] line-clamp-2" style="color: var(--tb-text-secondary);">{{ n.body }}</div>
-                        <div class="text-[10px] font-mono pt-0.5" style="color: var(--tb-text-muted);">{{ fmtTime(n.created_at) }}</div>
-                      </div>
-                    </button>
-                  </div>
-                </div>
-              </Transition>
-            </div>
-
-            <router-link
-              to="/personal"
-              class="p-2 rounded-xl border cursor-pointer transition-colors hover:bg-[var(--tb-subtle)]"
-              style="background: var(--tb-surface); border-color: var(--tb-border-strong); color: var(--tb-text-secondary);"
-              :title="t('shell.personalSettings')"
-              :aria-label="t('shell.personalSettings')"
-            >
-              <Settings class="w-4 h-4" />
-            </router-link>
-          </div>
-        </header>
-
-        <!-- Subtle Network / SSE Status Banner (ONLY when offline or reconnecting) -->
-        <Transition name="tb-fade">
-          <div
-            v-if="showNetworkBanner"
-            class="px-4 sm:px-7 py-1.5 border-b text-xs flex items-center justify-center gap-2 shrink-0"
-            :style="!isOnline || sseState === 'offline'
-              ? 'background: var(--tb-danger-soft); color: var(--tb-danger); border-color: var(--tb-border);'
-              : 'background: var(--tb-warning-soft); color: var(--tb-warning); border-color: var(--tb-border);'"
+          <button
+            v-if="unreadCount > 0"
+            type="button"
+            class="text-[11px] font-medium flex items-center gap-1 cursor-pointer hover:opacity-80"
+            style="color: var(--tb-accent-text);"
+            @click="markAllRead"
           >
-            <WifiOff v-if="!isOnline || sseState === 'offline'" class="w-3.5 h-3.5 shrink-0" />
-            <RefreshCw v-else class="w-3.5 h-3.5 shrink-0 animate-spin" />
-            <span>
-              {{ !isOnline || sseState === 'offline'
-                ? t('shell.offlineBanner')
-                : t('shell.reconnectingBanner') }}
-            </span>
-          </div>
-        </Transition>
+            <CheckCheck class="w-3.5 h-3.5" />{{ t('shell.markAllRead') }}
+          </button>
+        </div>
 
-        <!-- Scrollable Page Body with generous breathing room -->
-        <main class="flex-1 px-4 sm:px-7 lg:px-10 py-6 sm:py-8 pb-24 lg:pb-10 w-full max-w-[1280px] mx-auto min-w-0">
-          <router-view />
-        </main>
+        <div class="max-h-[62vh] sm:max-h-[380px] overflow-y-auto divide-y" style="border-color: var(--tb-border);">
+          <div v-if="notifLoading && notifications.length === 0" class="py-10 text-center text-xs" style="color: var(--tb-text-muted);">
+            {{ t('shell.loadingNotifications') }}
+          </div>
+          <div v-else-if="notifications.length === 0" class="py-10 text-center text-xs" style="color: var(--tb-text-muted);">
+            {{ t('shell.noNotifications') }}
+          </div>
+          <button
+            v-for="n in notifications"
+            :key="n.id"
+            type="button"
+            class="w-full text-left px-4 py-3 flex items-start gap-2.5 cursor-pointer transition-colors hover:bg-[var(--tb-subtle)]"
+            :style="!n.is_read ? 'background: color-mix(in srgb, var(--tb-accent-soft) 35%, transparent);' : ''"
+            @click="onClickNotif(n)"
+          >
+            <span
+              class="w-2 h-2 rounded-full mt-1.5 shrink-0"
+              :style="!n.is_read ? 'background: var(--tb-accent);' : 'background: transparent;'"
+            />
+            <div class="min-w-0 flex-1 space-y-0.5">
+              <div class="text-xs font-medium leading-snug">{{ n.title }}</div>
+              <div v-if="n.body" class="text-[11px] line-clamp-2" style="color: var(--tb-text-secondary);">{{ n.body }}</div>
+              <div class="text-[10px] font-mono pt-0.5" style="color: var(--tb-text-muted);">{{ fmtTime(n.created_at) }}</div>
+            </div>
+          </button>
+        </div>
       </div>
+    </Transition>
+
+    <!-- Main Content Pane -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <!-- Mobile-only Header Bar -->
+      <header
+        class="lg:hidden h-13 px-4 flex items-center justify-between gap-2 border-b sticky top-0 z-20 shrink-0 backdrop-blur-md"
+        style="background: color-mix(in srgb, var(--tb-bg) 88%, transparent); border-color: var(--tb-border);"
+      >
+        <div class="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            class="p-2 -ml-1 rounded-xl cursor-pointer hover:bg-[var(--tb-hover)]"
+            style="color: var(--tb-text-secondary);"
+            :aria-label="t('shell.openMenu')"
+            @click="mobileMenuOpen = true"
+          >
+            <Menu class="w-5 h-5" />
+          </button>
+          <h1 class="text-[15px] font-semibold tracking-tight truncate">{{ pageTitle }}</h1>
+          <select
+            v-if="visibleProjects.length > 1"
+            :value="activeProjectId"
+            :aria-label="t('shell.switchSpace')"
+            class="text-[11px] font-medium px-2 py-1 rounded-lg border max-w-[112px] truncate outline-none"
+            style="background: var(--tb-surface); border-color: var(--tb-border); color: var(--tb-text-secondary);"
+            @change="setActiveProject(Number($event.target.value))"
+          >
+            <option :value="0">{{ t('shell.allSpaces') }}</option>
+            <option v-for="p in visibleProjects" :key="p.id" :value="p.id">{{ p.name }}</option>
+          </select>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            class="p-2 rounded-xl cursor-pointer hover:bg-[var(--tb-hover)]"
+            style="color: var(--tb-text-secondary);"
+            :aria-label="t('common.search')"
+            @click="cmdOpen = true"
+          >
+            <Search class="w-[18px] h-[18px]" />
+          </button>
+          <button
+            type="button"
+            data-notif-trigger
+            class="relative p-2 rounded-xl cursor-pointer hover:bg-[var(--tb-hover)]"
+            style="color: var(--tb-text-secondary);"
+            :aria-label="t('shell.notificationsTitle')"
+            @click.stop="toggleNotifications"
+          >
+            <Bell class="w-[18px] h-[18px]" />
+            <span
+              v-if="unreadCount > 0"
+              class="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full text-[9px] font-mono font-semibold flex items-center justify-center text-white"
+              style="background: var(--tb-accent);"
+            >{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Subtle Network / SSE Status Banner (ONLY when offline or reconnecting) -->
+      <Transition name="tb-fade">
+        <div
+          v-if="showNetworkBanner"
+          class="px-4 sm:px-7 py-1.5 border-b text-xs flex items-center justify-center gap-2 shrink-0"
+          :style="!isOnline || sseState === 'offline'
+            ? 'background: var(--tb-danger-soft); color: var(--tb-danger); border-color: var(--tb-border);'
+            : 'background: var(--tb-warning-soft); color: var(--tb-warning); border-color: var(--tb-border);'"
+        >
+          <WifiOff v-if="!isOnline || sseState === 'offline'" class="w-3.5 h-3.5 shrink-0" />
+          <RefreshCw v-else class="w-3.5 h-3.5 shrink-0 animate-spin" />
+          <span>
+            {{ !isOnline || sseState === 'offline'
+              ? t('shell.offlineBanner')
+              : t('shell.reconnectingBanner') }}
+          </span>
+        </div>
+      </Transition>
+
+      <!-- Scrollable Page Body with generous breathing room -->
+      <main class="flex-1 px-4 sm:px-7 lg:px-10 py-6 sm:py-8 pb-24 lg:pb-10 w-full max-w-[1280px] mx-auto min-w-0">
+        <router-view />
+      </main>
     </div>
 
     <!-- Mobile Bottom Tab Bar (native-app feel on phones) -->
@@ -573,7 +588,7 @@ function onDocClick(e) {
   if (spaceMenuOpen.value && spaceMenuRef.value && !spaceMenuRef.value.contains(e.target)) {
     spaceMenuOpen.value = false
   }
-  if (notifOpen.value && notifMenuRef.value && !notifMenuRef.value.contains(e.target)) {
+  if (notifOpen.value && notifMenuRef.value && !notifMenuRef.value.contains(e.target) && !e.target?.closest?.('[data-notif-trigger]')) {
     notifOpen.value = false
   }
 }
