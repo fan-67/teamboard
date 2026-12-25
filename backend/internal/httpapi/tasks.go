@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 
 	"teamboard/internal/auth"
 	"teamboard/internal/events"
+	"teamboard/internal/service"
 	"teamboard/internal/store"
 )
 
@@ -59,6 +61,7 @@ func taskEventPayload(t *store.Task) map[string]any {
 
 type taskPayload struct {
 	ProjectID   int64    `json:"project_id"`
+	MilestoneID *int64   `json:"milestone_id"`
 	Title       string   `json:"title"`
 	AssigneeID  *int64   `json:"assignee_id"`
 	DueDate     string   `json:"due_date"`
@@ -69,65 +72,19 @@ type taskPayload struct {
 	Tags        []string `json:"tags"`
 }
 
-var (
-	validTaskStatus   = map[string]bool{"todo": true, "doing": true, "done": true}
-	validTaskPriority = map[string]bool{"high": true, "medium": true, "low": true}
-)
-
-func (p *taskPayload) normalize() (string, bool) {
-	p.Title = strings.TrimSpace(p.Title)
-	p.Description = strings.TrimSpace(p.Description)
-	p.DueDate = strings.TrimSpace(p.DueDate)
-	if p.Title == "" || len([]rune(p.Title)) > 80 {
-		return "任务名称需为 1-80 个字符", false
+func (p *taskPayload) toServiceInput() service.TaskInput {
+	return service.TaskInput{
+		ProjectID:   p.ProjectID,
+		MilestoneID: p.MilestoneID,
+		Title:       p.Title,
+		AssigneeID:  p.AssigneeID,
+		DueDate:     p.DueDate,
+		Status:      p.Status,
+		Description: p.Description,
+		Progress:    p.Progress,
+		Priority:    p.Priority,
+		Tags:        p.Tags,
 	}
-	if p.Status == "" {
-		p.Status = "todo"
-	}
-	if !validTaskStatus[p.Status] {
-		return "无效的任务状态", false
-	}
-	if p.Priority == "" {
-		p.Priority = "medium"
-	}
-	if !validTaskPriority[p.Priority] {
-		return "无效的任务优先级", false
-	}
-	if p.Progress < 0 || p.Progress > 100 {
-		return "进度需在 0-100 之间", false
-	}
-	if p.DueDate != "" {
-		if _, err := time.Parse("2006-01-02", p.DueDate); err != nil {
-			return "截止日期格式应为 YYYY-MM-DD", false
-		}
-	}
-	p.Tags = normalizeTags(p.Tags)
-	return "", true
-}
-
-func normalizeTags(raw []string) []string {
-	if len(raw) == 0 {
-		return []string{}
-	}
-	seen := make(map[string]bool, len(raw))
-	out := make([]string, 0, len(raw))
-	for _, t := range raw {
-		t = strings.TrimSpace(t)
-		if t == "" {
-			continue
-		}
-		if len([]rune(t)) > 24 {
-			t = string([]rune(t)[:24])
-		}
-		if !seen[t] {
-			seen[t] = true
-			out = append(out, t)
-			if len(out) >= 10 {
-				break
-			}
-		}
-	}
-	return out
 }
 
 func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
@@ -186,38 +143,10 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "请求体格式错误")
 		return
 	}
-	if msg, ok := p.normalize(); !ok {
-		writeError(w, http.StatusUnprocessableEntity, msg)
-		return
-	}
-	if p.DueDate != "" && p.DueDate < time.Now().Format("2006-01-02") {
-		writeError(w, http.StatusUnprocessableEntity, "截止日期不能早于今天")
-		return
-	}
-	projectID := p.ProjectID
-	if projectID <= 0 {
-		projectID = 1
-	} else if _, err := s.Store.GetProject(r.Context(), projectID); err != nil {
-		writeError(w, http.StatusUnprocessableEntity, "目标项目空间不存在")
-		return
-	}
 	cur := auth.CurrentUser(r.Context())
-	// creator_id and source are strictly server-controlled.
-	created, err := s.Store.CreateTask(r.Context(), &store.Task{
-		ProjectID:   projectID,
-		Title:       p.Title,
-		AssigneeID:  p.AssigneeID,
-		DueDate:     p.DueDate,
-		Status:      p.Status,
-		Description: p.Description,
-		Progress:    p.Progress,
-		Priority:    p.Priority,
-		Tags:        p.Tags,
-		Source:      "manual",
-		CreatorID:   cur.ID,
-	})
+	created, err := s.taskService().CreateTask(r.Context(), cur, p.toServiceInput())
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "任务创建失败")
+		writeDomainError(w, err)
 		return
 	}
 	s.audit(r, "create_task", "task", fmt.Sprintf("%d", created.ID), created.Title)
@@ -241,58 +170,15 @@ func (s *Server) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "任务不存在")
 		return
 	}
-	existing, err := s.Store.GetTask(r.Context(), id)
-	if err != nil {
-		writeError(w, http.StatusNotFound, "任务不存在")
-		return
-	}
-	cur := auth.CurrentUser(r.Context())
-	isAssignee := existing.AssigneeID != nil && *existing.AssigneeID == cur.ID
-	if !cur.IsAdmin && existing.CreatorID != cur.ID && !isAssignee {
-		writeError(w, http.StatusForbidden, "无权限修改该任务")
-		return
-	}
-	if existing.Source == "flow" {
-		writeError(w, http.StatusBadRequest, "流程关联任务请在流程中心操作")
-		return
-	}
 	var p taskPayload
 	if err := decodeJSON(r, &p); err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "请求体格式错误")
 		return
 	}
-	if msg, ok := p.normalize(); !ok {
-		writeError(w, http.StatusUnprocessableEntity, msg)
-		return
-	}
-	today := time.Now().Format("2006-01-02")
-	if p.DueDate != "" && p.DueDate < today && p.DueDate != existing.DueDate {
-		writeError(w, http.StatusUnprocessableEntity, "截止日期不能早于今天")
-		return
-	}
-	projectID := p.ProjectID
-	if projectID <= 0 {
-		projectID = existing.ProjectID
-	} else if projectID != existing.ProjectID {
-		if _, err := s.Store.GetProject(r.Context(), projectID); err != nil {
-			writeError(w, http.StatusUnprocessableEntity, "目标项目空间不存在")
-			return
-		}
-	}
-	updated, err := s.Store.UpdateTask(r.Context(), &store.Task{
-		ID:          id,
-		ProjectID:   projectID,
-		Title:       p.Title,
-		AssigneeID:  p.AssigneeID,
-		DueDate:     p.DueDate,
-		Status:      p.Status,
-		Description: p.Description,
-		Progress:    p.Progress,
-		Priority:    p.Priority,
-		Tags:        p.Tags,
-	})
+	cur := auth.CurrentUser(r.Context())
+	updated, existing, err := s.taskService().UpdateTask(r.Context(), cur, id, p.toServiceInput())
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "任务更新失败")
+		writeDomainError(w, err)
 		return
 	}
 	s.audit(r, "update_task", "task", fmt.Sprintf("%d", id), updated.Title)
@@ -316,22 +202,10 @@ func (s *Server) handleDeleteTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "任务不存在")
 		return
 	}
-	existing, err := s.Store.GetTask(r.Context(), id)
-	if err != nil {
-		writeError(w, http.StatusNotFound, "任务不存在")
-		return
-	}
 	cur := auth.CurrentUser(r.Context())
-	if !cur.IsAdmin && existing.CreatorID != cur.ID {
-		writeError(w, http.StatusForbidden, "无权限删除该任务")
-		return
-	}
-	if existing.Source == "flow" {
-		writeError(w, http.StatusBadRequest, "流程关联任务请在流程中心撤销或驳回")
-		return
-	}
-	if err := s.Store.SoftDeleteTask(r.Context(), id); err != nil {
-		writeError(w, http.StatusNotFound, "任务不存在")
+	existing, err := s.taskService().DeleteTask(r.Context(), cur, id)
+	if err != nil {
+		writeDomainError(w, err)
 		return
 	}
 	s.audit(r, "delete_task", "task", fmt.Sprintf("%d", id), existing.Title)
@@ -346,6 +220,106 @@ func (s *Server) handleDeleteTask(w http.ResponseWriter, r *http.Request) {
 		Payload:      taskEventPayload(existing),
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"status": "success", "message": "任务已删除", "id": id})
+}
+
+type taskSubmitReviewReq struct {
+	Note string `json:"note"`
+}
+
+func (s *Server) reviewerRecipientIDs(ctx context.Context, excludeUserID int64) []int64 {
+	users, err := s.Store.ListUsers(ctx)
+	if err != nil {
+		return nil
+	}
+	var ids []int64
+	for i := range users {
+		u := &users[i]
+		if !u.IsActive || u.ID == excludeUserID {
+			continue
+		}
+		if service.IsReviewer(u) {
+			ids = append(ids, u.ID)
+		}
+	}
+	return ids
+}
+
+func (s *Server) handleSubmitTaskReview(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil || id < 1 {
+		writeError(w, http.StatusNotFound, "任务不存在")
+		return
+	}
+	var req taskSubmitReviewReq
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "请求体格式错误")
+		return
+	}
+	cur := auth.CurrentUser(r.Context())
+	updated, err := s.taskService().SubmitForReview(r.Context(), cur, id, req.Note)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	s.audit(r, "submit_task_review", "task", fmt.Sprintf("%d", id), updated.Title)
+	s.publishEvent(r, events.Event{
+		Type:         "task.review_submitted",
+		TargetType:   "task",
+		TargetID:     updated.ID,
+		ProjectID:    updated.ProjectID,
+		Title:        "任务待验收：" + updated.Title,
+		Body:         fmt.Sprintf("%s 提交了任务「%s」等待验收", cur.Name, updated.Title),
+		Link:         fmt.Sprintf("/tasks?id=%d", updated.ID),
+		RecipientIDs: s.reviewerRecipientIDs(r.Context(), cur.ID),
+		Payload:      taskEventPayload(updated),
+	})
+	writeJSON(w, http.StatusOK, decorateTask(*updated))
+}
+
+type taskReviewReq struct {
+	Decision string `json:"decision"`
+	Note     string `json:"note"`
+}
+
+func (s *Server) handleReviewTask(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil || id < 1 {
+		writeError(w, http.StatusNotFound, "任务不存在")
+		return
+	}
+	var req taskReviewReq
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "请求体格式错误")
+		return
+	}
+	cur := auth.CurrentUser(r.Context())
+	updated, err := s.taskService().ReviewTask(r.Context(), cur, id, req.Decision, req.Note)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	dec := strings.ToLower(strings.TrimSpace(req.Decision))
+	evType := "task.review_approved"
+	evTitle := "任务验收通过：" + updated.Title
+	evBody := fmt.Sprintf("%s 通过了任务「%s」的验收", cur.Name, updated.Title)
+	if dec == "reject" {
+		evType = "task.review_rejected"
+		evTitle = "任务验收退回：" + updated.Title
+		evBody = fmt.Sprintf("%s 退回了任务「%s」：%s", cur.Name, updated.Title, updated.ReviewNote)
+	}
+	s.audit(r, "review_task_"+dec, "task", fmt.Sprintf("%d", id), updated.Title)
+	s.publishEvent(r, events.Event{
+		Type:         evType,
+		TargetType:   "task",
+		TargetID:     updated.ID,
+		ProjectID:    updated.ProjectID,
+		Title:        evTitle,
+		Body:         evBody,
+		Link:         fmt.Sprintf("/tasks?id=%d", updated.ID),
+		RecipientIDs: collectRecipients(&updated.CreatorID, updated.AssigneeID),
+		Payload:      taskEventPayload(updated),
+	})
+	writeJSON(w, http.StatusOK, decorateTask(*updated))
 }
 
 type taskCommentReq struct {
@@ -443,7 +417,7 @@ func canEditTask(cur *store.User, task *store.Task) bool {
 	if cur == nil || task == nil {
 		return false
 	}
-	if cur.IsAdmin || task.CreatorID == cur.ID {
+	if service.IsReviewer(cur) || task.CreatorID == cur.ID {
 		return true
 	}
 	return task.AssigneeID != nil && *task.AssigneeID == cur.ID

@@ -8,11 +8,65 @@
           {{ t('adminOverview.subtitle') }}
         </p>
       </div>
-      <button type="button" class="tb-btn-ghost !py-1.5 !px-3 text-xs self-start sm:self-center" :disabled="loading || backupLoading" @click="refreshAll">
-        <RefreshCw class="w-3.5 h-3.5" :class="loading || backupLoading ? 'animate-spin' : ''" />
+      <button type="button" class="tb-btn-ghost !py-1.5 !px-3 text-xs self-start sm:self-center" :disabled="loading || backupLoading || settingsLoading" @click="refreshAll">
+        <RefreshCw class="w-3.5 h-3.5" :class="loading || backupLoading || settingsLoading ? 'animate-spin' : ''" />
         <span>{{ t('adminOverview.refresh') }}</span>
       </button>
     </div>
+
+    <!-- Task Completion Review Governance Toggle -->
+    <section class="tb-card p-4 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+      <div class="flex items-start gap-3 min-w-0">
+        <span
+          class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5"
+          :style="taskReviewRequired
+            ? 'background: var(--tb-accent-soft); color: var(--tb-accent-text);'
+            : 'background: var(--tb-subtle); color: var(--tb-text-muted);'"
+        >
+          <ClipboardCheck class="w-4 h-4" />
+        </span>
+        <div class="min-w-0 space-y-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <h3 class="text-[14px] font-semibold tracking-tight">{{ t('adminOverview.reviewPolicy.title') }}</h3>
+            <span
+              class="text-[11px] font-medium px-2 py-0.5 rounded-full"
+              :style="taskReviewRequired
+                ? 'background: var(--tb-success-soft); color: var(--tb-success);'
+                : 'background: var(--tb-subtle); color: var(--tb-text-muted);'"
+            >
+              {{ taskReviewRequired ? t('adminOverview.reviewPolicy.enabledLabel') : t('adminOverview.reviewPolicy.disabledLabel') }}
+            </span>
+          </div>
+          <p class="text-xs leading-relaxed" style="color: var(--tb-text-muted);">
+            {{ taskReviewRequired ? t('adminOverview.reviewPolicy.descEnabled') : t('adminOverview.reviewPolicy.descDisabled') }}
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2.5 shrink-0 self-end sm:self-center">
+        <span class="text-xs font-medium" style="color: var(--tb-text-secondary);">
+          {{ taskReviewRequired ? t('adminOverview.reviewPolicy.enabledLabel') : t('adminOverview.reviewPolicy.disabledLabel') }}
+        </span>
+        <button
+          type="button"
+          role="switch"
+          :aria-checked="taskReviewRequired"
+          :aria-label="t('adminOverview.reviewPolicy.title')"
+          :disabled="settingsLoading || settingsSaving"
+          class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
+          :style="taskReviewRequired ? 'background: var(--tb-accent);' : 'background: var(--tb-border-strong);'"
+          @click="toggleReviewPolicy"
+        >
+          <span
+            class="inline-block h-4.5 w-4.5 rounded-full bg-white shadow transition-transform"
+            :class="taskReviewRequired ? 'translate-x-5.5' : 'translate-x-0.5'"
+          />
+        </button>
+      </div>
+    </section>
+
+    <!-- Global Progress Overview & Pending Review Queue -->
+    <ProgressOverviewPanel :project-id="0" :admin-mode="true" />
 
     <div v-if="loading && !loaded" class="tb-card py-14 text-center text-[13px]" style="color: var(--tb-text-muted);">
       {{ t('adminOverview.loading') }}
@@ -24,19 +78,19 @@
         <div
           v-for="card in statCards"
           :key="card.key"
-          class="tb-card p-4 sm:p-5 flex flex-col justify-between gap-3"
+          class="tb-card p-3.5 sm:p-4 flex flex-col justify-between gap-2.5"
         >
           <div class="flex items-center justify-between gap-2">
             <span class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ card.label }}</span>
             <span
-              class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
+              class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
               :style="card.iconBg"
             >
-              <component :is="card.icon" class="w-4 h-4" :style="card.iconColor" />
+              <component :is="card.icon" class="w-3.5 h-3.5" :style="card.iconColor" />
             </span>
           </div>
-          <div class="space-y-1">
-            <div class="text-2xl sm:text-[28px] font-semibold tracking-tight font-mono tabular-nums">
+          <div class="space-y-0.5">
+            <div class="text-xl sm:text-2xl font-semibold tracking-tight font-mono tabular-nums">
               {{ card.value }}
             </div>
             <div class="text-[11px]" style="color: var(--tb-text-muted);">{{ card.sub }}</div>
@@ -192,15 +246,20 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Users, Layers, FileCheck2, KanbanSquare, Zap, BellRing, Webhook, ShieldCheck,
-  RefreshCw, ArrowUpRight, Database, HardDrive, Download, Trash2,
+  RefreshCw, ArrowUpRight, Database, HardDrive, Download, Trash2, ClipboardCheck,
 } from 'lucide-vue-next'
+import ProgressOverviewPanel from '../components/ProgressOverviewPanel.vue'
 import { apiFetch } from '../api/http'
 import { useAuth } from '../stores/auth'
 
 const { t } = useI18n()
-const { showToast } = useAuth()
+const { workspaceSettings, setWorkspaceSettings, showToast } = useAuth()
 const loading = ref(false)
 const loaded = ref(false)
+
+const taskReviewRequired = ref(Boolean(workspaceSettings?.value?.task_review_required))
+const settingsLoading = ref(false)
+const settingsSaving = ref(false)
 
 const backupLoading = ref(false)
 const backupLoaded = ref(false)
@@ -435,8 +494,46 @@ async function loadStats() {
   }
 }
 
+async function loadSettings() {
+  settingsLoading.value = true
+  try {
+    const res = await apiFetch('/settings')
+    const enabled = Boolean(res?.task_review_required)
+    taskReviewRequired.value = enabled
+    if (typeof setWorkspaceSettings === 'function') {
+      setWorkspaceSettings({ ...(workspaceSettings?.value || {}), task_review_required: enabled })
+    }
+  } catch {
+    // retain existing setting state on error
+  } finally {
+    settingsLoading.value = false
+  }
+}
+
+async function toggleReviewPolicy() {
+  if (settingsSaving.value) return
+  const nextVal = !taskReviewRequired.value
+  settingsSaving.value = true
+  try {
+    const res = await apiFetch('/admin/settings', {
+      method: 'PUT',
+      body: { task_review_required: nextVal },
+    })
+    const savedVal = res?.task_review_required !== undefined ? Boolean(res.task_review_required) : nextVal
+    taskReviewRequired.value = savedVal
+    if (typeof setWorkspaceSettings === 'function') {
+      setWorkspaceSettings({ ...(workspaceSettings?.value || {}), task_review_required: savedVal })
+    }
+    showToast(t('adminOverview.reviewPolicy.updatedToast'), 'success')
+  } catch (err) {
+    showToast(err.message || t('adminOverview.reviewPolicy.updateFailed'), 'error')
+  } finally {
+    settingsSaving.value = false
+  }
+}
+
 function refreshAll() {
-  return Promise.all([loadStats(), loadBackups()])
+  return Promise.all([loadStats(), loadBackups(), loadSettings()])
 }
 
 onMounted(refreshAll)

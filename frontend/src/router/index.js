@@ -57,6 +57,12 @@ const routes = [
         meta: { title: '任务列表', titleKey: 'nav.tasks' },
       },
       {
+        path: 'progress',
+        name: 'progress',
+        component: () => import('../views/ProgressView.vue'),
+        meta: { title: '项目进度', titleKey: 'nav.progress', reviewerOnly: true },
+      },
+      {
         path: 'flows',
         name: 'flows',
         component: () => import('../views/FlowsView.vue'),
@@ -197,6 +203,12 @@ router.beforeEach(async (to) => {
     }
   }
   if (to.matched.some(record => record.meta.adminOnly) && !user.value?.is_admin) {
+    return { path: '/dashboard' }
+  }
+  if (
+    to.matched.some(record => record.meta.reviewerOnly) &&
+    !(user.value?.is_admin || ['负责人', '指导老师', '系统管理员', '管理员'].includes(user.value?.role))
+  ) {
     return { path: '/dashboard' }
   }
   return true

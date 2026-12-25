@@ -19,6 +19,7 @@ import (
 	"teamboard/internal/config"
 	"teamboard/internal/events"
 	"teamboard/internal/notify"
+	"teamboard/internal/service"
 	"teamboard/internal/store"
 	"teamboard/internal/web"
 )
@@ -39,11 +40,38 @@ type Server struct {
 	Channels   *notify.ChannelNotifier
 	Automation *automation.Engine
 	Backup     *backup.Manager
+	Tasks      *service.TaskService
+	Analytics  *service.AnalyticsService
 	setupMu    sync.Mutex
+}
+
+func (s *Server) taskService() *service.TaskService {
+	if s.Tasks != nil {
+		return s.Tasks
+	}
+	return service.NewTaskService(s.Store)
+}
+
+func (s *Server) analyticsService() *service.AnalyticsService {
+	if s.Analytics != nil {
+		return s.Analytics
+	}
+	return service.NewAnalyticsService(s.Store)
+}
+
+func writeDomainError(w http.ResponseWriter, err error) {
+	code, msg := service.HTTPStatus(err)
+	writeError(w, code, msg)
 }
 
 // NewRouter builds the chi router with security headers, API routes, and embedded SPA fallback.
 func NewRouter(s *Server) http.Handler {
+	if s.Tasks == nil {
+		s.Tasks = service.NewTaskService(s.Store)
+	}
+	if s.Analytics == nil {
+		s.Analytics = service.NewAnalyticsService(s.Store)
+	}
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
@@ -103,11 +131,19 @@ func NewRouter(s *Server) http.Handler {
 				ar.Get("/api/tasks/{id}", s.handleGetTask)
 				ar.Put("/api/tasks/{id}", s.handleUpdateTask)
 				ar.Delete("/api/tasks/{id}", s.handleDeleteTask)
+				ar.Post("/api/tasks/{id}/submit-review", s.handleSubmitTaskReview)
+				ar.Post("/api/tasks/{id}/review", s.handleReviewTask)
 				ar.Post("/api/tasks/{id}/comments", s.handleCreateTaskComment)
 				ar.Delete("/api/tasks/{id}/comments/{commentId}", s.handleDeleteTaskComment)
 				ar.Post("/api/tasks/{id}/subtasks", s.handleCreateTaskSubtask)
 				ar.Put("/api/tasks/{id}/subtasks/{subtaskId}", s.handleUpdateTaskSubtask)
 				ar.Delete("/api/tasks/{id}/subtasks/{subtaskId}", s.handleDeleteTaskSubtask)
+
+				// Milestones
+				ar.Get("/api/milestones", s.handleListMilestones)
+				ar.Post("/api/milestones", s.handleCreateMilestone)
+				ar.Put("/api/milestones/{id}", s.handleUpdateMilestone)
+				ar.Delete("/api/milestones/{id}", s.handleDeleteMilestone)
 
 				// Flows
 				ar.Get("/api/flows/templates", s.handleListFlowTemplates)
@@ -173,8 +209,13 @@ func NewRouter(s *Server) http.Handler {
 
 				// Stats, Admin Overview & Audit
 				ar.Get("/api/stats/dashboard", s.handleDashboardStats)
+				ar.Get("/api/stats/progress", s.handleProgressStats)
 				ar.With(auth.RequireAdmin).Get("/api/admin/stats", s.handleAdminStats)
 				ar.With(auth.RequireAdmin).Get("/api/audit", s.handleListAuditLogs)
+
+				// Settings
+				ar.Get("/api/settings", s.handleGetSettings)
+				ar.With(auth.RequireAdmin).Put("/api/admin/settings", s.handleUpdateAdminSettings)
 
 				// Backups
 				ar.With(auth.RequireAdmin).Get("/api/admin/backups", s.handleListBackups)

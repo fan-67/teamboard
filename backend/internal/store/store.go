@@ -161,6 +161,8 @@ type Project struct {
 type Task struct {
 	ID             int64    `json:"id"`
 	ProjectID      int64    `json:"project_id"`
+	MilestoneID    *int64   `json:"milestone_id"`
+	MilestoneTitle string   `json:"milestone_title"`
 	Title          string   `json:"title"`
 	AssigneeID     *int64   `json:"assignee_id"`
 	Assignee       string   `json:"assignee"`
@@ -173,12 +175,35 @@ type Task struct {
 	Source         string   `json:"source"`
 	FlowInstanceID *int64   `json:"flow_instance_id"`
 	CreatorID      int64    `json:"creator_id"`
+	ReviewNote     string   `json:"review_note"`
+	ReviewedBy     *int64   `json:"reviewed_by"`
+	ReviewedByName string   `json:"reviewed_by_name"`
+	ReviewedAt     string   `json:"reviewed_at"`
 	CommentCount   int      `json:"comment_count"`
 	SubtaskTotal   int      `json:"subtask_total"`
 	SubtaskDone    int      `json:"subtask_done"`
 	CreatedAt      string   `json:"created_at"`
 	UpdatedAt      string   `json:"updated_at"`
 	FinishedAt     string   `json:"finished_at,omitempty"`
+}
+
+type Milestone struct {
+	ID             int64   `json:"id"`
+	ProjectID      int64   `json:"project_id"`
+	Title          string  `json:"title"`
+	Description    string  `json:"description"`
+	DueDate        string  `json:"due_date"`
+	Status         string  `json:"status"`
+	CreatorID      *int64  `json:"creator_id"`
+	TotalTasks     int     `json:"total_tasks"`
+	DoneTasks      int     `json:"done_tasks"`
+	ReviewTasks    int     `json:"review_tasks"`
+	OverdueTasks   int     `json:"overdue_tasks"`
+	CompletionRate float64 `json:"completion_rate"`
+	IsOverdue      bool    `json:"is_overdue"`
+	DaysLeft       int     `json:"days_left"`
+	CreatedAt      string  `json:"created_at"`
+	UpdatedAt      string  `json:"updated_at"`
 }
 
 type TaskComment struct {
@@ -425,6 +450,7 @@ type DashboardStats struct {
 	TotalTasks   int `json:"total_tasks"`
 	TodoTasks    int `json:"todo_tasks"`
 	DoingTasks   int `json:"doing_tasks"`
+	ReviewTasks  int `json:"review_tasks"`
 	DoneTasks    int `json:"done_tasks"`
 	OverdueTasks int `json:"overdue_tasks"`
 	TotalMembers int `json:"total_members"`
@@ -464,6 +490,7 @@ type TaskStore interface {
 	GetTask(ctx context.Context, id int64) (*Task, error)
 	CreateTask(ctx context.Context, t *Task) (*Task, error)
 	UpdateTask(ctx context.Context, t *Task) (*Task, error)
+	UpdateTaskReviewState(ctx context.Context, taskID int64, status, reviewNote string, reviewedBy *int64, reviewedAt string, progress int) (*Task, error)
 	SoftDeleteTask(ctx context.Context, id int64) error
 	ListTaskComments(ctx context.Context, taskID int64) ([]TaskComment, error)
 	GetTaskComment(ctx context.Context, taskID, commentID int64) (*TaskComment, error)
@@ -550,6 +577,20 @@ type CalendarStore interface {
 	DeleteMeetingPoll(ctx context.Context, id int64) error
 }
 
+type MilestoneStore interface {
+	ListMilestones(ctx context.Context, projectID int64) ([]Milestone, error)
+	GetMilestone(ctx context.Context, id int64) (*Milestone, error)
+	CreateMilestone(ctx context.Context, m *Milestone) (*Milestone, error)
+	UpdateMilestone(ctx context.Context, m *Milestone) (*Milestone, error)
+	DeleteMilestone(ctx context.Context, id int64) error
+}
+
+type SettingStore interface {
+	GetSetting(ctx context.Context, key string) (string, error)
+	SetSetting(ctx context.Context, key, value string) error
+	ListSettings(ctx context.Context) (map[string]string, error)
+}
+
 // Store is the database-agnostic persistence seam for TeamBoard.
 // Handlers and services depend ONLY on this interface.
 type Store interface {
@@ -569,4 +610,6 @@ type Store interface {
 	AutomationStore
 	AttachmentStore
 	CalendarStore
+	MilestoneStore
+	SettingStore
 }

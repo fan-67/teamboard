@@ -34,8 +34,105 @@
       </router-link>
     </section>
 
-    <!-- Main 2-Column Action Area -->
+    <!-- Main Action Area -->
     <section class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+      <!-- Reviewer Inbox: Pending Task Reviews (Leads / Reviewers only) -->
+      <div
+        v-if="isReviewer"
+        class="tb-card p-5 sm:p-6 flex flex-col gap-3.5 lg:col-span-12"
+        :style="pendingReviewTasks.length > 0 ? 'border-color: color-mix(in srgb, var(--tb-warning) 35%, var(--tb-border));' : ''"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <ClipboardCheck class="w-4 h-4" style="color: var(--tb-warning);" />
+            <h3 class="text-[15px] font-semibold">{{ t('dashboard.pendingReviewCardTitle') }}</h3>
+            <span
+              v-if="pendingReviewTasks.length > 0"
+              class="text-[11px] font-mono font-medium px-2 py-0.5 rounded-full"
+              style="background: var(--tb-warning-soft); color: var(--tb-warning);"
+            >{{ pendingReviewTasks.length }}</span>
+          </div>
+          <router-link to="/progress" class="text-[13px] font-medium flex items-center gap-1 hover:opacity-80" style="color: var(--tb-accent-text);">
+            {{ t('dashboard.viewAll') }} <ArrowRight class="w-3.5 h-3.5" />
+          </router-link>
+        </div>
+
+        <div v-if="loading" class="py-6 text-center text-[13px]" style="color: var(--tb-text-muted);">{{ t('dashboard.loading') }}</div>
+        <div v-else-if="pendingReviewTasks.length === 0" class="py-4 text-xs" style="color: var(--tb-text-muted);">
+          {{ t('dashboard.pendingReviewEmpty') }}
+        </div>
+        <div v-else class="divide-y" style="border-color: var(--tb-border);">
+          <div
+            v-for="task in pendingReviewTasks.slice(0, 6)"
+            :key="task.id"
+            class="py-2.5 first:pt-0.5 last:pb-0.5 space-y-2"
+          >
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <router-link :to="`/tasks?task=${task.id}`" class="min-w-0 flex-1 block hover:opacity-85">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-[11px] font-mono" style="color: var(--tb-text-muted);">TB-{{ task.id }}</span>
+                  <span class="text-[13.5px] font-medium truncate">{{ task.title }}</span>
+                  <span
+                    v-if="task.milestone_title"
+                    class="text-[10px] px-1.5 py-0.5 rounded border"
+                    style="background: var(--tb-subtle); border-color: var(--tb-border); color: var(--tb-text-secondary);"
+                  >{{ task.milestone_title }}</span>
+                </div>
+                <div class="text-xs mt-0.5 truncate" style="color: var(--tb-text-muted);">
+                  {{ task.assignee || t('tasks.unassigned') }}
+                  <span v-if="task.review_note" style="color: var(--tb-text-secondary);"> · {{ task.review_note }}</span>
+                </div>
+              </router-link>
+
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer transition-opacity hover:opacity-85 disabled:opacity-50"
+                  style="background: var(--tb-danger-soft); color: var(--tb-danger);"
+                  :disabled="reviewingTaskId === task.id"
+                  @click.stop.prevent="openReviewReject(task)"
+                >
+                  <RotateCcw class="w-3.5 h-3.5" />
+                  <span>{{ t('dashboard.reviewRejectBtn') }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer transition-opacity hover:opacity-85 disabled:opacity-50"
+                  style="background: var(--tb-success-soft); color: var(--tb-success);"
+                  :disabled="reviewingTaskId === task.id"
+                  @click.stop.prevent="decideTaskReview(task, 'approve')"
+                >
+                  <Check class="w-3.5 h-3.5" />
+                  <span>{{ t('dashboard.reviewApproveBtn') }}</span>
+                </button>
+              </div>
+            </div>
+
+            <div v-if="rejectingReviewId === task.id" class="flex flex-wrap items-center gap-2 pl-2">
+              <input
+                v-model="rejectReviewNote"
+                type="text"
+                class="tb-input !py-1.5 text-xs flex-1 min-w-[200px]"
+                :placeholder="t('dashboard.reviewRejectPlaceholder')"
+                maxlength="300"
+                @keydown.enter.prevent="decideTaskReview(task, 'reject')"
+              />
+              <button
+                type="button"
+                class="tb-btn-danger !py-1.5 !px-3 text-xs"
+                :disabled="reviewingTaskId === task.id"
+                @click="decideTaskReview(task, 'reject')"
+              >{{ t('dashboard.confirmRejectBtn') }}</button>
+              <button
+                type="button"
+                class="tb-btn-ghost !py-1.5 !px-2.5 text-xs"
+                @click="rejectingReviewId = null"
+              >{{ t('tasks.cancelBtn') }}</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- Card 1: Pending Approvals Inbox -->
       <div class="tb-card p-5 sm:p-6 flex flex-col gap-4 lg:col-span-6">
         <div class="flex items-center justify-between gap-2">
@@ -147,12 +244,14 @@
             class="flex items-center justify-between gap-3 py-3 hover:bg-[var(--tb-subtle)] -mx-2 px-2.5 rounded-xl transition-colors"
           >
             <div class="flex items-center gap-2.5 min-w-0 flex-1">
+              <!-- Direct complete circle when review not required or user is reviewer -->
               <button
+                v-if="!taskReviewRequired || isReviewer"
                 type="button"
                 class="shrink-0 rounded-full p-0.5 transition-colors"
                 :class="canCompleteTask(task) ? 'cursor-pointer hover:text-[var(--tb-success)]' : 'cursor-not-allowed opacity-45'"
-                :style="`color: var(--tb-text-muted);`"
-                :title="canCompleteTask(task) ? t('dashboard.markDoneTitle') : t('dashboard.flowTaskLockedTitle')"
+                style="color: var(--tb-text-muted);"
+                :title="t('dashboard.markDoneTitle')"
                 :disabled="!canCompleteTask(task) || completingTaskId === task.id"
                 @click.stop.prevent="completeTask(task)"
               >
@@ -176,13 +275,36 @@
                 <div class="text-xs mt-0.5 flex items-center gap-2" style="color: var(--tb-text-muted);">
                   <span class="font-mono">TB-{{ task.id }}</span>
                   <span v-if="task.due_date" class="font-mono tabular-nums">· {{ task.due_date.slice(5) }}</span>
+                  <span v-if="task.milestone_title" class="truncate">· {{ task.milestone_title }}</span>
                 </div>
               </router-link>
             </div>
 
-            <span class="text-[11px] px-2 py-0.5 rounded font-medium shrink-0" :style="prioStyle(task.priority)">
-              {{ prioLabel(task.priority) }}
-            </span>
+            <div class="flex items-center gap-2 shrink-0">
+              <!-- Review mode actions for members -->
+              <template v-if="taskReviewRequired && !isReviewer">
+                <span
+                  v-if="task.status === 'review'"
+                  class="text-[11px] px-2 py-0.5 rounded-full font-medium"
+                  style="background: var(--tb-warning-soft); color: var(--tb-warning);"
+                >{{ t('dashboard.reviewPendingChip') }}</span>
+                <button
+                  v-else-if="canCompleteTask(task)"
+                  type="button"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer transition-opacity hover:opacity-85 disabled:opacity-50"
+                  style="background: var(--tb-accent-soft); color: var(--tb-accent-text);"
+                  :disabled="submittingReviewId === task.id"
+                  @click.stop.prevent="submitTaskReview(task)"
+                >
+                  <Send class="w-3 h-3" />
+                  <span>{{ t('dashboard.submitReviewBtn') }}</span>
+                </button>
+              </template>
+
+              <span class="text-[11px] px-2 py-0.5 rounded font-medium" :style="prioStyle(task.priority)">
+                {{ prioLabel(task.priority) }}
+              </span>
+            </div>
           </div>
         </div>
       </div>
@@ -222,7 +344,7 @@ import { useI18n } from 'vue-i18n'
 import {
   Plus, ArrowRight, Clock, KanbanSquare, CheckCircle2, AlertTriangle,
   GitPullRequestArrow, Calendar, Wallet, FileText, Package, ClipboardList, Download,
-  Check, X, Circle,
+  Check, X, Circle, ClipboardCheck, RotateCcw, Send,
 } from 'lucide-vue-next'
 import ExportReportModal from '../components/ExportReportModal.vue'
 import { apiFetch } from '../api/http'
@@ -231,14 +353,24 @@ import { useProjects } from '../stores/projects'
 import { useRealtime } from '../stores/realtime'
 
 const { t, locale } = useI18n()
-const { user, showToast, refreshTodoCount } = useAuth()
+const {
+  user,
+  isReviewer: authIsReviewer,
+  workspaceSettings: authWorkspaceSettings,
+  showToast,
+  refreshTodoCount,
+  refreshReviewCount,
+} = useAuth()
 const { activeProjectId, projects } = useProjects()
 const { onEvent } = useRealtime()
 let stopListen = null
 
+const isReviewer = computed(() => Boolean(authIsReviewer?.value))
+const taskReviewRequired = computed(() => authWorkspaceSettings?.value?.task_review_required !== false)
+
 const loading = ref(true)
 const stats = ref({
-  todo_flows: 0, total_tasks: 0, todo_tasks: 0, doing_tasks: 0,
+  todo_flows: 0, total_tasks: 0, todo_tasks: 0, doing_tasks: 0, review_tasks: 0,
   done_tasks: 0, overdue_tasks: 0, total_members: 0, pending_flows: 0,
 })
 const todos = ref([])
@@ -247,6 +379,10 @@ const templates = ref([])
 const exportOpen = ref(false)
 const actingFlowId = ref(null)
 const completingTaskId = ref(null)
+const submittingReviewId = ref(null)
+const reviewingTaskId = ref(null)
+const rejectingReviewId = ref(null)
+const rejectReviewNote = ref('')
 
 const greeting = computed(() => {
   const h = new Date().getHours()
@@ -272,6 +408,17 @@ const completionRate = computed(() => {
   return Math.round((stats.value.done_tasks / stats.value.total_tasks) * 100)
 })
 
+const pendingReviewTasks = computed(() =>
+  allTasks.value.filter((task) => task.status === 'review'),
+)
+
+const reviewMetricCount = computed(() => {
+  if (typeof stats.value.review_tasks === 'number' && stats.value.review_tasks >= 0) {
+    return stats.value.review_tasks
+  }
+  return pendingReviewTasks.value.length
+})
+
 const metricPills = computed(() => [
   {
     key: 'pending',
@@ -280,6 +427,16 @@ const metricPills = computed(() => [
     label: t('dashboard.metricPending'),
     value: stats.value.todo_flows,
     style: stats.value.todo_flows > 0
+      ? 'background: var(--tb-warning-soft); border-color: transparent; color: var(--tb-warning);'
+      : 'background: var(--tb-surface); border-color: var(--tb-border); color: var(--tb-text-secondary);',
+  },
+  {
+    key: 'review',
+    to: isReviewer.value ? '/progress' : '/tasks',
+    icon: ClipboardCheck,
+    label: t('dashboard.metricPendingReview'),
+    value: reviewMetricCount.value,
+    style: reviewMetricCount.value > 0
       ? 'background: var(--tb-warning-soft); border-color: transparent; color: var(--tb-warning);'
       : 'background: var(--tb-surface); border-color: var(--tb-border); color: var(--tb-text-secondary);',
   },
@@ -312,16 +469,17 @@ const metricPills = computed(() => [
 ])
 
 const priorityOrder = { high: 0, medium: 1, low: 2 }
+const activeStatusOrder = { doing: 0, todo: 1, review: 2 }
 
 const myActiveTasks = computed(() => {
   const uid = user.value?.id
   if (!uid) return []
   return allTasks.value
-    .filter((t) => t.assignee_id === uid && t.status !== 'done')
+    .filter((task) => task.assignee_id === uid && task.status !== 'done')
     .sort((a, b) => {
-      const aDoing = a.status === 'doing' ? 0 : 1
-      const bDoing = b.status === 'doing' ? 0 : 1
-      if (aDoing !== bDoing) return aDoing - bDoing
+      const aOrd = activeStatusOrder[a.status] ?? 3
+      const bOrd = activeStatusOrder[b.status] ?? 3
+      if (aOrd !== bOrd) return aOrd - bOrd
 
       const aDue = a.due_date || ''
       const bDue = b.due_date || ''
@@ -340,7 +498,7 @@ const myActiveTasks = computed(() => {
 const visibleActiveTasks = computed(() => myActiveTasks.value.slice(0, 8))
 
 function canCompleteTask(task) {
-  if (!task || task.source === 'flow') return false
+  if (!task) return false
   const u = user.value
   if (!u) return false
   return Boolean(u.is_admin || task.creator_id === u.id || task.assignee_id === u.id)
@@ -398,6 +556,53 @@ async function actOnFlow(item, action) {
   }
 }
 
+async function submitTaskReview(task) {
+  if (!canCompleteTask(task) || submittingReviewId.value === task.id) return
+  submittingReviewId.value = task.id
+  try {
+    const updated = await apiFetch(`/tasks/${task.id}/submit-review`, {
+      method: 'POST',
+      body: { note: '' },
+    })
+    allTasks.value = allTasks.value.map((item) => (item.id === task.id ? { ...item, ...updated } : item))
+    showToast(t('dashboard.submittedReviewToast'), 'success')
+    await Promise.all([load(true), refreshReviewCount?.()])
+  } catch (err) {
+    showToast(err?.message || t('dashboard.submitReviewError'), 'error')
+  } finally {
+    submittingReviewId.value = null
+  }
+}
+
+function openReviewReject(task) {
+  rejectingReviewId.value = task.id
+  rejectReviewNote.value = ''
+}
+
+async function decideTaskReview(task, decision) {
+  if (!task?.id || reviewingTaskId.value === task.id) return
+  reviewingTaskId.value = task.id
+  const note = decision === 'reject' ? rejectReviewNote.value.trim() : ''
+  try {
+    const updated = await apiFetch(`/tasks/${task.id}/review`, {
+      method: 'POST',
+      body: { decision, note },
+    })
+    rejectingReviewId.value = null
+    rejectReviewNote.value = ''
+    allTasks.value = allTasks.value.map((item) => (item.id === task.id ? { ...item, ...updated } : item))
+    showToast(
+      decision === 'approve' ? t('dashboard.reviewApprovedToast') : t('dashboard.reviewRejectedToast'),
+      'success',
+    )
+    await Promise.all([load(true), refreshReviewCount?.()])
+  } catch (err) {
+    showToast(err?.message || t('dashboard.reviewActionError'), 'error')
+  } finally {
+    reviewingTaskId.value = null
+  }
+}
+
 async function completeTask(task) {
   if (!canCompleteTask(task) || completingTaskId.value === task.id) return
   completingTaskId.value = task.id
@@ -427,6 +632,7 @@ async function completeTask(task) {
         progress: 100,
         priority: task.priority || 'medium',
         tags: Array.isArray(task.tags) ? task.tags : [],
+        milestone_id: task.milestone_id ?? null,
       },
     })
     showToast(t('dashboard.taskCompletedToast'), 'success')
@@ -475,7 +681,7 @@ onMounted(() => {
   load()
   stopListen = onEvent((ev) => {
     const evType = ev?.type || ''
-    if (evType.startsWith('task.') || evType.startsWith('flow.') || evType.startsWith('project.')) {
+    if (evType.startsWith('task.') || evType.startsWith('flow.') || evType.startsWith('project.') || evType === 'settings.updated') {
       load(true)
     }
   })

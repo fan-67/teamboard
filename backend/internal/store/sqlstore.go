@@ -537,30 +537,36 @@ func (s *SQLStore) DeleteProject(ctx context.Context, id int64) error {
 // --- Tasks ---
 
 const taskSelectSQL = `
-	SELECT t.id, t.project_id, t.title, t.assignee_id, COALESCE(u.name, ''), t.due_date, t.status, t.description,
+	SELECT t.id, t.project_id, t.milestone_id, COALESCE(m.title, ''), t.title, t.assignee_id, COALESCE(u.name, ''), t.due_date, t.status, t.description,
 	       t.progress, t.priority, t.tags, t.source, t.flow_instance_id, t.creator_id,
+	       t.review_note, t.reviewed_by, COALESCE(ur.name, ''), t.reviewed_at,
 	       (SELECT COUNT(*) FROM task_comments tc WHERE tc.task_id = t.id) AS comment_count,
 	       (SELECT COUNT(*) FROM task_subtasks ts WHERE ts.task_id = t.id) AS subtask_total,
 	       (SELECT COUNT(*) FROM task_subtasks ts WHERE ts.task_id = t.id AND ts.is_done = 1) AS subtask_done,
 	       t.created_at, t.updated_at, t.finished_at
 	FROM tasks t
-	LEFT JOIN users u ON u.id = t.assignee_id`
+	LEFT JOIN users u ON u.id = t.assignee_id
+	LEFT JOIN milestones m ON m.id = t.milestone_id
+	LEFT JOIN users ur ON ur.id = t.reviewed_by`
 
 func scanTask(scanner interface{ Scan(...any) error }) (*Task, error) {
 	var t Task
-	var assigneeID, flowID sql.NullInt64
+	var milestoneID, assigneeID, flowID, reviewedBy sql.NullInt64
 	var tagsRaw string
 	err := scanner.Scan(
-		&t.ID, &t.ProjectID, &t.Title, &assigneeID, &t.Assignee, &t.DueDate, &t.Status, &t.Description,
+		&t.ID, &t.ProjectID, &milestoneID, &t.MilestoneTitle, &t.Title, &assigneeID, &t.Assignee, &t.DueDate, &t.Status, &t.Description,
 		&t.Progress, &t.Priority, &tagsRaw, &t.Source, &flowID, &t.CreatorID,
+		&t.ReviewNote, &reviewedBy, &t.ReviewedByName, &t.ReviewedAt,
 		&t.CommentCount, &t.SubtaskTotal, &t.SubtaskDone,
 		&t.CreatedAt, &t.UpdatedAt, &t.FinishedAt,
 	)
 	if err != nil {
 		return nil, err
 	}
+	t.MilestoneID = toNullInt64Ptr(milestoneID)
 	t.AssigneeID = toNullInt64Ptr(assigneeID)
 	t.FlowInstanceID = toNullInt64Ptr(flowID)
+	t.ReviewedBy = toNullInt64Ptr(reviewedBy)
 	t.Tags = decodeStringSlice(tagsRaw)
 	return &t, nil
 }
@@ -609,10 +615,10 @@ func (s *SQLStore) CreateTask(ctx context.Context, t *Task) (*Task, error) {
 		projectID = 1
 	}
 	id, err := s.insertAndID(ctx, s.writeDB,
-		`INSERT INTO tasks (project_id, title, assignee_id, priority, status, due_date, progress, description, tags, source, creator_id, flow_instance_id, is_deleted, created_at, updated_at, finished_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
-		projectID, t.Title, nullableID(t.AssigneeID), t.Priority, t.Status, t.DueDate, t.Progress,
-		t.Description, encodeStringSlice(t.Tags), t.Source, t.CreatorID, nullableID(t.FlowInstanceID), now, now, finished,
+		`INSERT INTO tasks (project_id, milestone_id, title, assignee_id, priority, status, due_date, progress, description, tags, source, creator_id, flow_instance_id, review_note, reviewed_by, reviewed_at, is_deleted, created_at, updated_at, finished_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+		projectID, nullableID(t.MilestoneID), t.Title, nullableID(t.AssigneeID), t.Priority, t.Status, t.DueDate, t.Progress,
+		t.Description, encodeStringSlice(t.Tags), t.Source, t.CreatorID, nullableID(t.FlowInstanceID), t.ReviewNote, nullableID(t.ReviewedBy), t.ReviewedAt, now, now, finished,
 	)
 	if err != nil {
 		return nil, err
@@ -633,11 +639,11 @@ func (s *SQLStore) UpdateTask(ctx context.Context, t *Task) (*Task, error) {
 	}
 	res, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind(`
 		UPDATE tasks
-		SET project_id = ?, title = ?, assignee_id = ?, priority = ?, status = ?, due_date = ?,
-		    progress = ?, description = ?, tags = ?, updated_at = ?, finished_at = ?
+		SET project_id = ?, milestone_id = ?, title = ?, assignee_id = ?, priority = ?, status = ?, due_date = ?,
+		    progress = ?, description = ?, tags = ?, review_note = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ?, finished_at = ?
 		WHERE id = ? AND is_deleted = 0`),
-		projectID, t.Title, nullableID(t.AssigneeID), t.Priority, t.Status, t.DueDate,
-		t.Progress, t.Description, encodeStringSlice(t.Tags), now, finished, t.ID,
+		projectID, nullableID(t.MilestoneID), t.Title, nullableID(t.AssigneeID), t.Priority, t.Status, t.DueDate,
+		t.Progress, t.Description, encodeStringSlice(t.Tags), t.ReviewNote, nullableID(t.ReviewedBy), t.ReviewedAt, now, finished, t.ID,
 	)
 	if err != nil {
 		return nil, err
@@ -647,6 +653,29 @@ func (s *SQLStore) UpdateTask(ctx context.Context, t *Task) (*Task, error) {
 		return nil, ErrNotFound
 	}
 	return s.GetTask(ctx, t.ID)
+}
+
+func (s *SQLStore) UpdateTaskReviewState(ctx context.Context, taskID int64, status, reviewNote string, reviewedBy *int64, reviewedAt string, progress int) (*Task, error) {
+	now := time.Now().UTC().Format(time.RFC3339)
+	finished := ""
+	if status == "done" {
+		progress = 100
+		finished = now
+	}
+	res, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind(`
+		UPDATE tasks
+		SET status = ?, review_note = ?, reviewed_by = ?, reviewed_at = ?, progress = ?, updated_at = ?, finished_at = ?
+		WHERE id = ? AND is_deleted = 0`),
+		status, reviewNote, nullableID(reviewedBy), reviewedAt, progress, now, finished, taskID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return nil, ErrNotFound
+	}
+	return s.GetTask(ctx, taskID)
 }
 
 func (s *SQLStore) SoftDeleteTask(ctx context.Context, id int64) error {
@@ -1801,6 +1830,7 @@ func (s *SQLStore) GetDashboardStats(ctx context.Context, userID int64, todayISO
 	_ = s.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE is_deleted = 0").Scan(&st.TotalTasks)
 	_ = s.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE is_deleted = 0 AND status = 'todo'").Scan(&st.TodoTasks)
 	_ = s.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE is_deleted = 0 AND status = 'doing'").Scan(&st.DoingTasks)
+	_ = s.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE is_deleted = 0 AND status = 'review'").Scan(&st.ReviewTasks)
 	_ = s.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE is_deleted = 0 AND status = 'done'").Scan(&st.DoneTasks)
 	_ = s.readDB.QueryRowContext(ctx, s.dialect.Rebind(
 		"SELECT COUNT(*) FROM tasks WHERE is_deleted = 0 AND status <> 'done' AND due_date <> '' AND due_date < ?"), todayISO).Scan(&st.OverdueTasks)
@@ -2471,4 +2501,247 @@ func (s *SQLStore) DeleteMeetingPoll(ctx context.Context, id int64) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// --- Milestones ---
+
+const milestoneSelectCols = `id, project_id, title, description, due_date, status, creator_id, created_at, updated_at`
+
+func scanMilestone(scanner interface{ Scan(...any) error }) (*Milestone, error) {
+	var m Milestone
+	var creatorID sql.NullInt64
+	if err := scanner.Scan(
+		&m.ID, &m.ProjectID, &m.Title, &m.Description, &m.DueDate,
+		&m.Status, &creatorID, &m.CreatedAt, &m.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	m.CreatorID = toNullInt64Ptr(creatorID)
+	return &m, nil
+}
+
+func (s *SQLStore) populateMilestoneStats(ctx context.Context, items []Milestone) error {
+	if len(items) == 0 {
+		return nil
+	}
+	idxByID := make(map[int64]int, len(items))
+	placeholders := make([]string, 0, len(items))
+	args := make([]any, 0, len(items))
+	todayISO := time.Now().Format("2006-01-02")
+	todayTime, _ := time.Parse("2006-01-02", todayISO)
+
+	for i := range items {
+		idxByID[items[i].ID] = i
+		placeholders = append(placeholders, "?")
+		args = append(args, items[i].ID)
+		if items[i].DueDate != "" {
+			if dueTime, err := time.Parse("2006-01-02", items[i].DueDate); err == nil {
+				items[i].DaysLeft = int(dueTime.Sub(todayTime) / (24 * time.Hour))
+				if items[i].Status == "open" && items[i].DueDate < todayISO {
+					items[i].IsOverdue = true
+				}
+			}
+		}
+	}
+
+	rows, err := s.readDB.QueryContext(ctx, s.dialect.Rebind(
+		"SELECT milestone_id, status, due_date FROM tasks WHERE is_deleted = 0 AND milestone_id IN ("+strings.Join(placeholders, ",")+")"),
+		args...,
+	)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var mID int64
+		var status, dueDate string
+		if err := rows.Scan(&mID, &status, &dueDate); err != nil {
+			return err
+		}
+		idx, ok := idxByID[mID]
+		if !ok {
+			continue
+		}
+		items[idx].TotalTasks++
+		switch status {
+		case "done":
+			items[idx].DoneTasks++
+		case "review":
+			items[idx].ReviewTasks++
+		}
+		if status != "done" && dueDate != "" && dueDate < todayISO {
+			items[idx].OverdueTasks++
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i := range items {
+		if items[i].TotalTasks > 0 {
+			items[i].CompletionRate = float64(int(float64(items[i].DoneTasks)*1000/float64(items[i].TotalTasks)+0.5)) / 10
+		}
+	}
+	return nil
+}
+
+func (s *SQLStore) ListMilestones(ctx context.Context, projectID int64) ([]Milestone, error) {
+	var rows *sql.Rows
+	var err error
+	if projectID > 0 {
+		rows, err = s.readDB.QueryContext(ctx, s.dialect.Rebind(
+			"SELECT "+milestoneSelectCols+" FROM milestones WHERE project_id = ? ORDER BY CASE WHEN due_date = '' THEN 1 ELSE 0 END, due_date ASC, id DESC"),
+			projectID,
+		)
+	} else {
+		rows, err = s.readDB.QueryContext(ctx,
+			"SELECT "+milestoneSelectCols+" FROM milestones ORDER BY CASE WHEN due_date = '' THEN 1 ELSE 0 END, due_date ASC, id DESC")
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]Milestone, 0)
+	for rows.Next() {
+		m, err := scanMilestone(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := s.populateMilestoneStats(ctx, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *SQLStore) GetMilestone(ctx context.Context, id int64) (*Milestone, error) {
+	row := s.readDB.QueryRowContext(ctx, s.dialect.Rebind(
+		"SELECT "+milestoneSelectCols+" FROM milestones WHERE id = ?"), id)
+	m, err := scanMilestone(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	items := []Milestone{*m}
+	if err := s.populateMilestoneStats(ctx, items); err != nil {
+		return nil, err
+	}
+	return &items[0], nil
+}
+
+func (s *SQLStore) CreateMilestone(ctx context.Context, m *Milestone) (*Milestone, error) {
+	now := time.Now().UTC().Format(time.RFC3339)
+	projectID := m.ProjectID
+	if projectID <= 0 {
+		projectID = 1
+	}
+	status := strings.TrimSpace(m.Status)
+	if status == "" {
+		status = "open"
+	}
+	id, err := s.insertAndID(ctx, s.writeDB,
+		`INSERT INTO milestones (project_id, title, description, due_date, status, creator_id, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		projectID, m.Title, m.Description, m.DueDate, status, nullableID(m.CreatorID), now, now,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return s.GetMilestone(ctx, id)
+}
+
+func (s *SQLStore) UpdateMilestone(ctx context.Context, m *Milestone) (*Milestone, error) {
+	now := time.Now().UTC().Format(time.RFC3339)
+	projectID := m.ProjectID
+	if projectID <= 0 {
+		projectID = 1
+	}
+	status := strings.TrimSpace(m.Status)
+	if status == "" {
+		status = "open"
+	}
+	res, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind(
+		`UPDATE milestones
+		 SET project_id = ?, title = ?, description = ?, due_date = ?, status = ?, updated_at = ?
+		 WHERE id = ?`),
+		projectID, m.Title, m.Description, m.DueDate, status, now, m.ID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return nil, ErrNotFound
+	}
+	return s.GetMilestone(ctx, m.ID)
+}
+
+func (s *SQLStore) DeleteMilestone(ctx context.Context, id int64) error {
+	tx, err := s.writeDB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, s.dialect.Rebind(
+		"UPDATE tasks SET milestone_id = NULL WHERE milestone_id = ?"), id); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, s.dialect.Rebind(
+		"DELETE FROM milestones WHERE id = ?"), id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return tx.Commit()
+}
+
+// --- System Settings ---
+
+func (s *SQLStore) GetSetting(ctx context.Context, key string) (string, error) {
+	var val string
+	err := s.readDB.QueryRowContext(ctx, s.dialect.Rebind(
+		"SELECT value FROM system_settings WHERE key = ?"), key).Scan(&val)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return val, err
+}
+
+func (s *SQLStore) SetSetting(ctx context.Context, key, value string) error {
+	now := time.Now().UTC().Format(time.RFC3339)
+	_, err := s.writeDB.ExecContext(ctx, s.dialect.Rebind(
+		`INSERT INTO system_settings (key, value, updated_at)
+		 VALUES (?, ?, ?)
+		 ON CONFLICT(key) DO UPDATE SET
+		 value = excluded.value,
+		 updated_at = excluded.updated_at`),
+		key, value, now,
+	)
+	return err
+}
+
+func (s *SQLStore) ListSettings(ctx context.Context) (map[string]string, error) {
+	rows, err := s.readDB.QueryContext(ctx, "SELECT key, value FROM system_settings")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]string)
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return nil, err
+		}
+		out[k] = v
+	}
+	return out, rows.Err()
 }

@@ -13,6 +13,13 @@
           <option value="medium">{{ t('tasks.priorityMediumFilter') }}</option>
           <option value="low">{{ t('tasks.priorityLowFilter') }}</option>
         </select>
+        <select v-model="statusFilter" class="tb-input !py-2 !w-auto text-[13px]">
+          <option value="all">{{ t('tasks.statusAll') }}</option>
+          <option value="todo">{{ t('tasks.colTodo') }}</option>
+          <option value="doing">{{ t('tasks.colDoing') }}</option>
+          <option value="review">{{ t('tasks.colReview') }}</option>
+          <option value="done">{{ t('tasks.colDone') }}</option>
+        </select>
       </div>
       <div class="flex flex-wrap items-center justify-between sm:justify-end gap-2.5">
         <div class="inline-flex p-1 rounded-xl border text-[13px]" style="background: var(--tb-surface); border-color: var(--tb-border);">
@@ -56,11 +63,11 @@
     <div v-if="loading" class="py-14 text-center text-[13px]" style="color: var(--tb-text-muted);">{{ t('tasks.loading') }}</div>
 
     <!-- Drag-and-Drop Kanban View (horizontal snap-swipe on mobile!) -->
-    <div v-else-if="viewMode === 'kanban'" class="flex md:grid md:grid-cols-3 gap-4 overflow-x-auto md:overflow-visible snap-x snap-mandatory -mx-4 px-4 md:mx-0 md:px-0 pb-2 items-start">
+    <div v-else-if="viewMode === 'kanban'" class="flex lg:grid lg:grid-cols-4 gap-4 overflow-x-auto lg:overflow-visible snap-x snap-mandatory -mx-4 px-4 lg:mx-0 lg:px-0 pb-2 items-start">
       <section
         v-for="col in columns"
         :key="col.key"
-        class="min-w-[84vw] sm:min-w-[300px] md:min-w-0 snap-center rounded-2xl p-4 space-y-3 min-h-[300px] transition-colors border"
+        class="min-w-[82vw] sm:min-w-[270px] lg:min-w-0 snap-center rounded-2xl p-4 space-y-3 min-h-[300px] transition-colors border"
         :style="dragOverCol === col.key
           ? 'background: var(--tb-accent-soft); border-color: var(--tb-accent);'
           : 'background: var(--tb-subtle); border-color: var(--tb-border);'"
@@ -75,6 +82,7 @@
             <span class="font-mono tabular-nums" style="color: var(--tb-text-muted);">{{ tasksByCol(col.key).length }}</span>
           </div>
           <button
+            v-if="!(col.key === 'done' && taskReviewRequired && !isReviewer)"
             type="button"
             class="p-1 rounded hover:bg-[var(--tb-hover)] cursor-pointer"
             style="color: var(--tb-text-muted);"
@@ -86,7 +94,7 @@
         </div>
 
         <!-- Inline Quick Create -->
-        <form class="flex gap-1.5" @submit.prevent="quickAdd(col.key)">
+        <form v-if="!(col.key === 'done' && taskReviewRequired && !isReviewer)" class="flex gap-1.5" @submit.prevent="quickAdd(col.key)">
           <input
             v-model="quickDrafts[col.key]"
             type="text"
@@ -124,16 +132,24 @@
 
             <div class="text-[13px] font-medium leading-snug">{{ task.title }}</div>
 
-            <!-- Tag Pills (max 3 + N) -->
-            <div v-if="task.tags && task.tags.length > 0" class="flex flex-wrap items-center gap-1">
+            <!-- Tag Pills (max 3 + N) & Milestone -->
+            <div v-if="(task.tags && task.tags.length > 0) || task.milestone_title" class="flex flex-wrap items-center gap-1">
               <span
-                v-for="tag in task.tags.slice(0, 3)"
+                v-if="task.milestone_title"
+                class="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-md border truncate max-w-[130px]"
+                style="background: var(--tb-accent-soft); border-color: transparent; color: var(--tb-accent-text);"
+              >
+                <Flag class="w-2.5 h-2.5 shrink-0" />
+                <span class="truncate">{{ task.milestone_title }}</span>
+              </span>
+              <span
+                v-for="tag in (task.tags || []).slice(0, 3)"
                 :key="tag"
                 class="text-[10px] px-1.5 py-0.5 rounded-md border truncate max-w-[110px]"
                 style="background: var(--tb-subtle); border-color: var(--tb-border); color: var(--tb-text-secondary);"
               >{{ tag }}</span>
               <span
-                v-if="task.tags.length > 3"
+                v-if="(task.tags || []).length > 3"
                 class="text-[10px] font-mono px-1.5 py-0.5 rounded-md"
                 style="background: var(--tb-subtle); color: var(--tb-text-muted);"
               >+{{ task.tags.length - 3 }}</span>
@@ -194,11 +210,23 @@
             >
               <td class="pl-4 pr-1 py-2.5 whitespace-nowrap">
                 <button
+                  v-if="taskReviewRequired && !isReviewer"
+                  type="button"
+                  class="rounded-full p-0.5 inline-flex items-center justify-center cursor-not-allowed opacity-45"
+                  :style="task.status === 'done' ? 'color: var(--tb-success);' : 'color: var(--tb-text-muted);'"
+                  :title="t('tasks.reviewRequiredLockTitle')"
+                  disabled
+                >
+                  <CheckCircle2 v-if="task.status === 'done'" class="w-4 h-4" />
+                  <Circle v-else class="w-4 h-4" />
+                </button>
+                <button
+                  v-else
                   type="button"
                   class="rounded-full p-0.5 transition-colors inline-flex items-center justify-center"
                   :class="canEdit(task) ? 'cursor-pointer hover:text-[var(--tb-accent)]' : 'cursor-not-allowed opacity-40'"
                   :style="task.status === 'done' ? 'color: var(--tb-success);' : 'color: var(--tb-text-muted);'"
-                  :title="!canEdit(task) ? t('tasks.flowTaskLockedTitle') : (task.status === 'done' ? t('tasks.reopenTitle') : t('tasks.markDoneTitle'))"
+                  :title="task.status === 'done' ? t('tasks.reopenTitle') : t('tasks.markDoneTitle')"
                   :disabled="!canEdit(task) || togglingId === task.id"
                   @click.stop="toggleTaskDone(task)"
                 >
@@ -213,6 +241,13 @@
                   <span v-if="task.source === 'flow'" class="text-[10px] px-1.5 py-0.5 rounded" style="background: var(--tb-accent-soft); color: var(--tb-accent-text);">{{ t('tasks.flowBadgeShort') }}</span>
                   <span v-if="task.is_overdue" class="text-[10px] px-1.5 py-0.5 rounded" style="background: var(--tb-danger-soft); color: var(--tb-danger);">{{ t('tasks.overdue') }}</span>
                   <span
+                    v-if="task.milestone_title"
+                    class="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.2 rounded border"
+                    style="background: var(--tb-accent-soft); border-color: transparent; color: var(--tb-accent-text);"
+                  >
+                    <Flag class="w-2.5 h-2.5 shrink-0" />{{ task.milestone_title }}
+                  </span>
+                  <span
                     v-for="tag in (task.tags || []).slice(0, 3)"
                     :key="tag"
                     class="text-[10px] px-1.5 py-0.2 rounded border"
@@ -221,7 +256,46 @@
                   <span v-if="(task.tags || []).length > 3" class="text-[10px] font-mono" style="color: var(--tb-text-muted);">+{{ task.tags.length - 3 }}</span>
                 </div>
               </td>
-              <td class="px-4 py-2.5 whitespace-nowrap">{{ statusLabel(task.status) }}</td>
+              <td class="px-4 py-2.5 whitespace-nowrap">
+                <div class="inline-flex items-center gap-1.5">
+                  <span class="px-2 py-0.5 rounded-full text-[11px] font-medium" :style="statusBadgeStyle(task.status)">
+                    {{ statusLabel(task.status) }}
+                  </span>
+                  <button
+                    v-if="taskReviewRequired && !isReviewer && canEdit(task) && (task.status === 'todo' || task.status === 'doing')"
+                    type="button"
+                    class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium cursor-pointer hover:opacity-85 disabled:opacity-50"
+                    style="background: var(--tb-accent-soft); color: var(--tb-accent-text);"
+                    :disabled="submittingReviewId === task.id"
+                    @click.stop="submitTaskReview(task)"
+                  >
+                    <Send class="w-3 h-3" />
+                    <span>{{ t('tasks.submitReviewBtn') }}</span>
+                  </button>
+                  <template v-else-if="isReviewer && task.status === 'review'">
+                    <button
+                      type="button"
+                      class="p-1 rounded cursor-pointer hover:opacity-85 disabled:opacity-50"
+                      style="background: var(--tb-success-soft); color: var(--tb-success);"
+                      :title="t('tasks.approveReviewBtn')"
+                      :disabled="reviewingId === task.id"
+                      @click.stop="decideListReview(task, 'approve')"
+                    >
+                      <Check class="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      class="p-1 rounded cursor-pointer hover:opacity-85 disabled:opacity-50"
+                      style="background: var(--tb-danger-soft); color: var(--tb-danger);"
+                      :title="t('tasks.rejectReviewBtn')"
+                      :disabled="reviewingId === task.id"
+                      @click.stop="decideListReview(task, 'reject')"
+                    >
+                      <RotateCcw class="w-3 h-3" />
+                    </button>
+                  </template>
+                </div>
+              </td>
               <td class="px-4 py-2.5 whitespace-nowrap"><span class="px-1.5 py-0.5 rounded font-medium" :style="prioStyle(task.priority)">{{ prioLabel(task.priority) }}</span></td>
               <td class="px-4 py-2.5 whitespace-nowrap">{{ task.assignee || t('tasks.unassigned') }}</td>
               <td class="px-4 py-2.5 font-mono tabular-nums whitespace-nowrap" style="color: var(--tb-text-muted);">{{ task.due_date || '-' }}</td>
@@ -255,8 +329,88 @@
           class="p-3 rounded-lg text-xs flex items-center justify-between gap-2"
           style="background: var(--tb-accent-soft); color: var(--tb-accent-text);"
         >
-          <span>{{ t('tasks.flowLinkedNotice') }}</span>
+          <span>{{ t('tasks.flowLinkedNoticeEditable') }}</span>
           <router-link :to="`/flows?instance=${form.flow_instance_id}`" class="font-semibold underline shrink-0">{{ t('tasks.goHandle') }}</router-link>
+        </div>
+
+        <!-- Reviewer Gate Banner (Lead / Admin when task is in 'review') -->
+        <div
+          v-if="editingId && isReviewer && activeTask?.status === 'review'"
+          class="p-3.5 rounded-xl border space-y-2.5 text-xs"
+          style="background: var(--tb-warning-soft); border-color: color-mix(in srgb, var(--tb-warning) 35%, transparent);"
+        >
+          <div class="flex items-center gap-1.5 font-semibold" style="color: var(--tb-warning);">
+            <ClipboardCheck class="w-4 h-4 shrink-0" />
+            <span>{{ t('tasks.reviewBannerTitle') }}</span>
+          </div>
+          <div v-if="activeTask.review_note" class="px-2.5 py-1.5 rounded-lg" style="background: var(--tb-surface); color: var(--tb-text-secondary);">
+            <span class="font-medium">{{ t('tasks.submitterNoteLabel') }}：</span>{{ activeTask.review_note }}
+          </div>
+          <input
+            v-model="reviewDecisionNote"
+            type="text"
+            class="tb-input !py-1.5 text-xs"
+            :placeholder="t('tasks.reviewerFeedbackPlaceholder')"
+            maxlength="300"
+          />
+          <div class="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              class="tb-btn-danger !py-1.5 !px-3 text-xs"
+              :disabled="reviewingId === editingId"
+              @click="decideDrawerReview('reject')"
+            >
+              <RotateCcw class="w-3.5 h-3.5" />{{ t('tasks.rejectReviewBtn') }}
+            </button>
+            <button
+              type="button"
+              class="tb-btn-primary !py-1.5 !px-3 text-xs"
+              :disabled="reviewingId === editingId"
+              @click="decideDrawerReview('approve')"
+            >
+              <Check class="w-3.5 h-3.5" />{{ t('tasks.approveReviewBtn') }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Latest Review Feedback Banner (when returned/reviewed) -->
+        <div
+          v-else-if="editingId && (activeTask?.review_note || activeTask?.reviewed_by_name)"
+          class="p-3 rounded-xl border space-y-1 text-xs"
+          style="background: var(--tb-subtle); border-color: var(--tb-border);"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-medium" style="color: var(--tb-text-secondary);">{{ t('tasks.latestReviewNoteLabel') }}</span>
+            <span v-if="activeTask.reviewed_by_name" style="color: var(--tb-text-muted);">
+              {{ t('tasks.reviewedByLabel', { name: activeTask.reviewed_by_name }) }}
+            </span>
+          </div>
+          <div v-if="activeTask.review_note" style="color: var(--tb-text);">{{ activeTask.review_note }}</div>
+        </div>
+
+        <!-- Member Submit for Review Box -->
+        <div
+          v-if="editingId && taskReviewRequired && !isReviewer && isFormEditable && (activeTask?.status === 'todo' || activeTask?.status === 'doing')"
+          class="p-3 rounded-xl border space-y-2 text-xs"
+          style="background: var(--tb-accent-soft); border-color: transparent;"
+        >
+          <div class="flex items-center gap-2">
+            <input
+              v-model="submitNoteDraft"
+              type="text"
+              class="tb-input !py-1.5 text-xs flex-1"
+              :placeholder="t('tasks.submitReviewNotePlaceholder')"
+              maxlength="300"
+            />
+            <button
+              type="button"
+              class="tb-btn-primary !py-1.5 !px-3 text-xs shrink-0"
+              :disabled="submittingReviewId === editingId"
+              @click="submitDrawerReview"
+            >
+              <Send class="w-3.5 h-3.5" />{{ t('tasks.submitReviewBtn') }}
+            </button>
+          </div>
         </div>
 
         <div class="space-y-1">
@@ -270,7 +424,8 @@
             <select v-model="form.status" class="tb-input" :disabled="!isFormEditable">
               <option value="todo">{{ t('tasks.colTodo') }}</option>
               <option value="doing">{{ t('tasks.colDoing') }}</option>
-              <option value="done">{{ t('tasks.colDone') }}</option>
+              <option value="review">{{ t('tasks.colReview') }}</option>
+              <option value="done" :disabled="taskReviewRequired && !isReviewer && activeTask?.status !== 'done'">{{ t('tasks.colDone') }}</option>
             </select>
           </div>
           <div class="space-y-1">
@@ -297,12 +452,21 @@
           </div>
         </div>
 
-        <!-- Project Space & Tags -->
-        <div v-if="projects.length > 0" class="space-y-1">
-          <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('tasks.fieldProject') }}</label>
-          <select v-model.number="form.project_id" class="tb-input" :disabled="!isFormEditable">
-            <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }} ({{ p.key_code }})</option>
-          </select>
+        <!-- Project Space, Milestone & Tags -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div v-if="projects.length > 0" class="space-y-1">
+            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('tasks.fieldProject') }}</label>
+            <select v-model.number="form.project_id" class="tb-input" :disabled="!isFormEditable">
+              <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }} ({{ p.key_code }})</option>
+            </select>
+          </div>
+          <div class="space-y-1" :class="projects.length === 0 ? 'sm:col-span-2' : ''">
+            <label class="text-xs font-medium" style="color: var(--tb-text-secondary);">{{ t('tasks.fieldMilestone') }}</label>
+            <select v-model="form.milestone_id" class="tb-input" :disabled="!isFormEditable">
+              <option :value="null">{{ t('tasks.noMilestone') }}</option>
+              <option v-for="m in availableMilestones" :key="m.id" :value="m.id">{{ m.title }}</option>
+            </select>
+          </div>
         </div>
 
         <div class="space-y-1.5">
@@ -544,7 +708,7 @@
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Plus, Search, Trash2, CheckSquare, Square, MessageSquare, X, Download, Circle, CheckCircle2 } from 'lucide-vue-next'
+import { Plus, Search, Trash2, CheckSquare, Square, MessageSquare, X, Download, Circle, CheckCircle2, Flag, Send, Check, RotateCcw, ClipboardCheck } from 'lucide-vue-next'
 import SlideDrawer from '../components/SlideDrawer.vue'
 import ExportReportModal from '../components/ExportReportModal.vue'
 import MarkdownBlock from '../components/MarkdownBlock.vue'
@@ -557,13 +721,23 @@ import { useRealtime } from '../stores/realtime'
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const { user, showToast } = useAuth()
+const {
+  user,
+  isReviewer: authIsReviewer,
+  workspaceSettings: authWorkspaceSettings,
+  showToast,
+  refreshReviewCount,
+} = useAuth()
 const { projects, activeProjectId, setActiveProject } = useProjects()
 const { onEvent } = useRealtime()
+
+const isReviewer = computed(() => Boolean(authIsReviewer?.value))
+const taskReviewRequired = computed(() => authWorkspaceSettings?.value?.task_review_required !== false)
 
 const columns = computed(() => [
   { key: 'todo', label: t('tasks.colTodo'), dot: '#94a3b8' },
   { key: 'doing', label: t('tasks.colDoing'), dot: '#f59e0b' },
+  { key: 'review', label: t('tasks.colReview'), dot: '#6366f1' },
   { key: 'done', label: t('tasks.colDone'), dot: '#10b981' },
 ])
 
@@ -581,14 +755,20 @@ function getInitialViewMode() {
 
 const tasks = ref([])
 const members = ref([])
+const milestones = ref([])
 const loading = ref(true)
 const exportOpen = ref(false)
 const viewMode = ref(getInitialViewMode())
 const scopeFilter = ref('all')
+const statusFilter = ref('all')
 const keyword = ref('')
 const priorityFilter = ref('all')
 const togglingId = ref(null)
-const quickDrafts = reactive({ todo: '', doing: '', done: '' })
+const submittingReviewId = ref(null)
+const reviewingId = ref(null)
+const submitNoteDraft = ref('')
+const reviewDecisionNote = ref('')
+const quickDrafts = reactive({ todo: '', doing: '', review: '', done: '' })
 
 // Drag state
 const draggingId = ref(null)
@@ -602,6 +782,7 @@ const saving = ref(false)
 const formErr = ref('')
 const form = reactive({
   project_id: 1,
+  milestone_id: null,
   title: '',
   assignee_id: null,
   due_date: '',
@@ -632,16 +813,26 @@ const filtered = computed(() => {
   const uid = user.value?.id
   return tasks.value.filter(t => {
     if (scopeFilter.value === 'mine' && t.assignee_id !== uid) return false
+    if (statusFilter.value !== 'all' && t.status !== statusFilter.value) return false
     if (priorityFilter.value !== 'all' && t.priority !== priorityFilter.value) return false
     if (!q) return true
     const tagHit = Array.isArray(t.tags) && t.tags.some(tag => tag.toLowerCase().includes(q))
     return (
       t.title.toLowerCase().includes(q) ||
       (t.assignee || '').toLowerCase().includes(q) ||
+      (t.milestone_title || '').toLowerCase().includes(q) ||
       `tb-${t.id}`.includes(q) ||
       tagHit
     )
   })
+})
+
+const availableMilestones = computed(() => {
+  const pid = Number(form.project_id)
+  if (pid > 0) {
+    return milestones.value.filter(m => m.project_id === pid)
+  }
+  return milestones.value
 })
 
 function tasksByCol(key) {
@@ -659,7 +850,7 @@ function defaultProjectId() {
 }
 
 function canEdit(task) {
-  if (!task || task.source === 'flow') return false
+  if (!task) return false
   const u = user.value
   if (!u) return false
   return Boolean(u.is_admin || task.creator_id === u.id || task.assignee_id === u.id)
@@ -669,7 +860,7 @@ const isFormEditable = computed(() => (!editingId.value ? true : canEdit(activeT
 const canDeleteActive = computed(() => {
   const t = activeTask.value
   const u = user.value
-  if (!t || !u || t.source === 'flow') return false
+  if (!t || !u) return false
   return Boolean(u.is_admin || t.creator_id === u.id)
 })
 
@@ -686,7 +877,20 @@ const subtaskPct = computed(() => {
 })
 
 function prioLabel(p) { return { high: t('tasks.priorityHigh'), medium: t('tasks.priorityMedium'), low: t('tasks.priorityLow') }[p] || p }
-function statusLabel(s) { return { todo: t('tasks.colTodo'), doing: t('tasks.colDoing'), done: t('tasks.colDone') }[s] || s }
+function statusLabel(s) {
+  return {
+    todo: t('tasks.colTodo'),
+    doing: t('tasks.colDoing'),
+    review: t('tasks.colReview'),
+    done: t('tasks.colDone'),
+  }[s] || s
+}
+function statusBadgeStyle(s) {
+  if (s === 'done') return 'background: var(--tb-success-soft); color: var(--tb-success);'
+  if (s === 'review') return 'background: var(--tb-accent-soft); color: var(--tb-accent-text);'
+  if (s === 'doing') return 'background: var(--tb-warning-soft); color: var(--tb-warning);'
+  return 'background: var(--tb-subtle); color: var(--tb-text-secondary);'
+}
 function prioStyle(p) {
   if (p === 'high') return 'background: var(--tb-danger-soft); color: var(--tb-danger);'
   if (p === 'medium') return 'background: var(--tb-warning-soft); color: var(--tb-warning);'
@@ -698,12 +902,15 @@ async function load(silent = false) {
   if (!silent) loading.value = true
   try {
     const taskPath = activeProjectId.value > 0 ? `/tasks?project_id=${activeProjectId.value}` : '/tasks'
-    const [tRes, mRes] = await Promise.all([
+    const msPath = activeProjectId.value > 0 ? `/milestones?project_id=${activeProjectId.value}` : '/milestones'
+    const [tRes, mRes, msRes] = await Promise.all([
       apiFetch(taskPath),
       members.value.length > 0 && silent ? Promise.resolve({ members: members.value }) : apiFetch('/users?purpose=assignee'),
+      apiFetch(msPath),
     ])
     tasks.value = tRes.items || []
     if (mRes?.members) members.value = mRes.members
+    milestones.value = msRes?.items || []
   } catch (err) {
     if (!silent) showToast(err.message || t('tasks.loadError'), 'error')
   } finally {
@@ -730,18 +937,22 @@ function openCreate(status = 'todo') {
   editingId.value = null
   activeTask.value = null
   descPreview.value = false
+  submitNoteDraft.value = ''
+  reviewDecisionNote.value = ''
   formErr.value = ''
   tagDraft.value = ''
   subtasks.value = []
   comments.value = []
+  const initialStatus = status === 'done' && taskReviewRequired.value && !isReviewer.value ? 'todo' : status
   Object.assign(form, {
     project_id: defaultProjectId(),
+    milestone_id: null,
     title: '',
     assignee_id: null,
     due_date: '',
-    status,
+    status: initialStatus,
     description: '',
-    progress: status === 'done' ? 100 : 0,
+    progress: initialStatus === 'done' ? 100 : 0,
     priority: 'medium',
     tags: [],
     source: 'manual',
@@ -754,6 +965,8 @@ function openDetail(task) {
   editingId.value = task.id
   activeTask.value = task
   descPreview.value = Boolean((task.description || '').trim())
+  submitNoteDraft.value = ''
+  reviewDecisionNote.value = ''
   formErr.value = ''
   tagDraft.value = ''
   subtaskDraft.value = ''
@@ -762,6 +975,7 @@ function openDetail(task) {
   comments.value = []
   Object.assign(form, {
     project_id: task.project_id || defaultProjectId(),
+    milestone_id: task.milestone_id ?? null,
     title: task.title,
     assignee_id: task.assignee_id ?? null,
     due_date: task.due_date || '',
@@ -895,6 +1109,7 @@ async function saveTask() {
   saving.value = true
   const payload = {
     project_id: Number(form.project_id) || defaultProjectId(),
+    milestone_id: form.milestone_id ? Number(form.milestone_id) : null,
     title: form.title.trim(),
     assignee_id: form.assignee_id ? Number(form.assignee_id) : null,
     due_date: form.due_date || '',
@@ -931,6 +1146,10 @@ async function saveTask() {
 async function quickAdd(colKey) {
   const title = (quickDrafts[colKey] || '').trim()
   if (!title) return
+  if (colKey === 'done' && taskReviewRequired.value && !isReviewer.value) {
+    showToast(t('tasks.reviewDirectDropBlocked'), 'error')
+    return
+  }
   try {
     const created = await apiFetch('/tasks', {
       method: 'POST',
@@ -978,8 +1197,83 @@ function onDragOver(colKey) { dragOverCol.value = colKey }
 function onDragLeave(colKey) { if (dragOverCol.value === colKey) dragOverCol.value = null }
 function onDragEnd() { draggingId.value = null; dragOverCol.value = null }
 
+async function submitTaskReview(task, note = '') {
+  if (!task?.id || !canEdit(task) || submittingReviewId.value === task.id) return null
+  submittingReviewId.value = task.id
+  try {
+    const updated = await apiFetch(`/tasks/${task.id}/submit-review`, {
+      method: 'POST',
+      body: { note: note.trim() },
+    })
+    tasks.value = tasks.value.map(t => (t.id === updated.id ? updated : t))
+    if (activeTask.value?.id === updated.id) {
+      activeTask.value = updated
+      form.status = updated.status
+    }
+    showToast(t('tasks.submittedReviewToast'), 'success')
+    refreshReviewCount?.()
+    return updated
+  } catch (err) {
+    showToast(err.message || t('tasks.submitReviewError'), 'error')
+    return null
+  } finally {
+    submittingReviewId.value = null
+  }
+}
+
+async function submitDrawerReview() {
+  if (!activeTask.value) return
+  const updated = await submitTaskReview(activeTask.value, submitNoteDraft.value)
+  if (updated) {
+    submitNoteDraft.value = ''
+    drawerOpen.value = false
+  }
+}
+
+async function decideReviewForTask(task, decision, note = '') {
+  if (!task?.id || reviewingId.value === task.id) return null
+  reviewingId.value = task.id
+  try {
+    const updated = await apiFetch(`/tasks/${task.id}/review`, {
+      method: 'POST',
+      body: { decision, note: note.trim() },
+    })
+    tasks.value = tasks.value.map(t => (t.id === updated.id ? updated : t))
+    if (activeTask.value?.id === updated.id) {
+      activeTask.value = updated
+      form.status = updated.status
+      form.progress = updated.progress ?? form.progress
+    }
+    showToast(
+      decision === 'approve' ? t('tasks.reviewApprovedToast') : t('tasks.reviewRejectedToast'),
+      'success',
+    )
+    refreshReviewCount?.()
+    return updated
+  } catch (err) {
+    showToast(err.message || t('tasks.reviewActionError'), 'error')
+    return null
+  } finally {
+    reviewingId.value = null
+  }
+}
+
+async function decideListReview(task, decision) {
+  await decideReviewForTask(task, decision, '')
+}
+
+async function decideDrawerReview(decision) {
+  if (!activeTask.value) return
+  const updated = await decideReviewForTask(activeTask.value, decision, reviewDecisionNote.value)
+  if (updated) {
+    reviewDecisionNote.value = ''
+    drawerOpen.value = false
+  }
+}
+
 async function toggleTaskDone(task) {
   if (!task || !canEdit(task) || togglingId.value === task.id) return
+  if (taskReviewRequired.value && !isReviewer.value) return
   togglingId.value = task.id
   const prevStatus = task.status
   const prevProgress = task.progress
@@ -994,6 +1288,7 @@ async function toggleTaskDone(task) {
       method: 'PUT',
       body: {
         project_id: task.project_id || defaultProjectId(),
+        milestone_id: task.milestone_id ?? null,
         title: task.title,
         assignee_id: task.assignee_id,
         due_date: task.due_date || '',
@@ -1022,6 +1317,10 @@ async function onDrop(targetCol) {
   if (!id) return
   const task = tasks.value.find(t => t.id === id)
   if (!task || task.status === targetCol || !canEdit(task)) return
+  if (targetCol === 'done' && taskReviewRequired.value && !isReviewer.value) {
+    showToast(t('tasks.reviewDirectDropBlocked'), 'error')
+    return
+  }
 
   const prevStatus = task.status
   const prevProgress = task.progress
@@ -1034,6 +1333,7 @@ async function onDrop(targetCol) {
       method: 'PUT',
       body: {
         project_id: task.project_id || defaultProjectId(),
+        milestone_id: task.milestone_id ?? null,
         title: task.title,
         assignee_id: task.assignee_id,
         due_date: task.due_date || '',
@@ -1045,6 +1345,7 @@ async function onDrop(targetCol) {
       },
     })
     tasks.value = tasks.value.map(t => (t.id === updated.id ? updated : t))
+    refreshReviewCount?.()
   } catch (err) {
     task.status = prevStatus
     task.progress = prevProgress
@@ -1083,6 +1384,11 @@ async function handleQueryTriggers() {
 
 watch(() => route.query, handleQueryTriggers)
 watch(activeProjectId, () => { load() })
+watch(() => form.project_id, (pid) => {
+  if (form.milestone_id && !milestones.value.some(m => m.id === form.milestone_id && m.project_id === Number(pid))) {
+    form.milestone_id = null
+  }
+})
 watch(viewMode, (val) => {
   try {
     localStorage.setItem(VIEW_STORAGE_KEY, val)
@@ -1096,7 +1402,7 @@ onMounted(async () => {
   await handleQueryTriggers()
   stopListen = onEvent((ev) => {
     const t = ev?.type || ''
-    if (t.startsWith('task.')) {
+    if (t.startsWith('task.') || t === 'settings.updated') {
       load(true)
       if (drawerOpen.value && editingId.value && ev.target_id === editingId.value) {
         loadTaskExtras(editingId.value)

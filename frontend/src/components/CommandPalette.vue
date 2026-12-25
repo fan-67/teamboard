@@ -54,10 +54,11 @@ import { ref, computed, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
-  Search, LayoutDashboard, KanbanSquare, GitPullRequestArrow, CalendarDays,
+  Search, LayoutDashboard, KanbanSquare, BarChart3, GitPullRequestArrow, CalendarDays,
   Users, ShieldCheck, BellRing, Webhook, Zap, UserCircle, Sun, Moon, Plus,
   Gauge, Layers, FileCheck2, Settings,
 } from 'lucide-vue-next'
+import { useAuth } from '../stores/auth'
 import { useTheme } from '../stores/theme'
 
 const props = defineProps({ open: { type: Boolean, default: false } })
@@ -66,6 +67,7 @@ const emit = defineEmits(['close'])
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
+const { isReviewer } = useAuth()
 const { isDark, toggleTheme } = useTheme()
 
 const query = ref('')
@@ -98,7 +100,7 @@ const commands = computed(() => {
     ]
   }
 
-  return [
+  const list = [
     { id: 'go-dashboard', label: t('cmd.goDashboard'), hint: t('cmd.hintPage'), icon: LayoutDashboard, action: () => router.push('/dashboard') },
     { id: 'go-tasks', label: t('cmd.goTasks'), hint: t('cmd.hintPage'), icon: KanbanSquare, action: () => router.push('/tasks') },
     { id: 'new-task', label: t('cmd.newTask'), hint: t('cmd.hintAction'), icon: Plus, action: () => router.push('/tasks?create=1') },
@@ -107,6 +109,16 @@ const commands = computed(() => {
     { id: 'go-personal', label: t('cmd.goPersonal'), hint: t('cmd.hintPage'), icon: UserCircle, action: () => router.push('/personal') },
     themeCmd,
   ]
+  if (isReviewer.value) {
+    list.splice(2, 0, {
+      id: 'go-progress',
+      label: t('cmd.goProgress'),
+      hint: t('cmd.hintPage'),
+      icon: BarChart3,
+      action: () => router.push('/progress'),
+    })
+  }
+  return list
 })
 
 const filtered = computed(() => {

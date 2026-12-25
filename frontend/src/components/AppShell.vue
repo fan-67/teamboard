@@ -331,7 +331,7 @@
       class="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t backdrop-blur-lg safe-bottom"
       style="background: color-mix(in srgb, var(--tb-surface) 92%, transparent); border-color: var(--tb-border);"
     >
-      <div class="grid grid-cols-5 h-16">
+      <div class="grid h-16" :class="mobileTabs.length >= 5 ? 'grid-cols-6' : 'grid-cols-5'">
         <router-link
           v-for="item in mobileTabs"
           :key="item.to"
@@ -410,7 +410,7 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
-  LayoutDashboard, KanbanSquare, GitPullRequestArrow, CalendarDays, Settings,
+  LayoutDashboard, KanbanSquare, BarChart3, GitPullRequestArrow, CalendarDays, Settings,
   Search, LogOut, Menu, Lock, Bell,
   CheckCheck, ChevronsUpDown, Check, WifiOff, RefreshCw,
 } from 'lucide-vue-next'
@@ -423,7 +423,10 @@ import { useNotifications } from '../stores/notifications'
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
-const { user, todoCount, toast, appVersion, logout, changePassword, refreshTodoCount, showToast } = useAuth()
+const {
+  user, isReviewer, todoCount, reviewCount, toast, appVersion,
+  logout, changePassword, refreshTodoCount, refreshReviewCount, fetchWorkspaceSettings, showToast,
+} = useAuth()
 const { isOnline, sseState, connect, disconnect, onEvent } = useRealtime()
 const {
   visibleProjects, activeProjectId, activeProject,
@@ -455,12 +458,26 @@ const pageTitle = computed(() => (route.meta.titleKey ? t(route.meta.titleKey) :
 const userInitials = computed(() => (user.value?.initials || user.value?.name || 'U').slice(0, 2))
 const showNetworkBanner = computed(() => !isOnline.value || sseState.value === 'offline' || sseState.value === 'reconnecting')
 
-const workspaceNav = computed(() => [
-  { to: '/dashboard', label: t('nav.dashboard'), shortLabel: t('nav.dashboardShort'), icon: LayoutDashboard },
-  { to: '/tasks', label: t('nav.tasks'), shortLabel: t('nav.tasksShort'), icon: KanbanSquare },
-  { to: '/flows', label: t('nav.flows'), shortLabel: t('nav.flowsShort'), icon: GitPullRequestArrow, badge: todoCount.value },
-  { to: '/calendar', label: t('nav.calendar'), shortLabel: t('nav.calendarShort'), icon: CalendarDays },
-])
+const workspaceNav = computed(() => {
+  const items = [
+    { to: '/dashboard', label: t('nav.dashboard'), shortLabel: t('nav.dashboardShort'), icon: LayoutDashboard },
+    { to: '/tasks', label: t('nav.tasks'), shortLabel: t('nav.tasksShort'), icon: KanbanSquare },
+  ]
+  if (isReviewer.value) {
+    items.push({
+      to: '/progress',
+      label: t('nav.progress'),
+      shortLabel: t('nav.progressShort'),
+      icon: BarChart3,
+      badge: reviewCount.value,
+    })
+  }
+  items.push(
+    { to: '/flows', label: t('nav.flows'), shortLabel: t('nav.flowsShort'), icon: GitPullRequestArrow, badge: todoCount.value },
+    { to: '/calendar', label: t('nav.calendar'), shortLabel: t('nav.calendarShort'), icon: CalendarDays },
+  )
+  return items
+})
 const mobileTabs = computed(() => workspaceNav.value)
 
 function isActive(path) {
@@ -569,6 +586,8 @@ watch(
     if (ok) {
       connect()
       refreshTodoCount()
+      refreshReviewCount()
+      fetchWorkspaceSettings()
       fetchProjects()
       fetchNotifications()
     } else {
@@ -582,11 +601,17 @@ watch(
 onMounted(() => {
   window.addEventListener('keydown', onGlobalKey)
   document.addEventListener('click', onDocClick)
+  if (isReadyAuthed.value) {
+    fetchWorkspaceSettings()
+    refreshReviewCount()
+  }
   stopRealtime = onEvent((ev) => {
     fetchNotifications()
-    const t = ev?.type || ''
-    if (t.startsWith('flow.')) refreshTodoCount()
-    if (t.startsWith('project.')) fetchProjects()
+    const type = ev?.type || ''
+    if (type.startsWith('flow.')) refreshTodoCount()
+    if (type.startsWith('project.')) fetchProjects()
+    if (type.startsWith('task.')) refreshReviewCount()
+    if (type === 'settings.updated') fetchWorkspaceSettings()
   })
 })
 

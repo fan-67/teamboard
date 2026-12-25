@@ -32,6 +32,8 @@ func taskStatusLabel(s string) string {
 		return "待处理"
 	case "doing":
 		return "进行中"
+	case "review":
+		return "待验收"
 	case "done":
 		return "已完成"
 	default:
@@ -169,7 +171,7 @@ func (s *Server) handleExportMarkdown(w http.ResponseWriter, r *http.Request) {
 	today := now.Format("2006-01-02")
 	cutoff := now.UTC().AddDate(0, 0, -days)
 
-	var todoTasks, doingTasks, allDoneTasks, recentDoneTasks []store.Task
+	var todoTasks, doingTasks, reviewTasks, allDoneTasks, recentDoneTasks []store.Task
 	overdueCount := 0
 	for _, t := range tasks {
 		if t.DueDate != "" && t.Status != "done" && t.DueDate < today {
@@ -185,6 +187,8 @@ func (s *Server) handleExportMarkdown(w http.ResponseWriter, r *http.Request) {
 			if parsed, ok := parseTimestamp(ts); !ok || !parsed.Before(cutoff) {
 				recentDoneTasks = append(recentDoneTasks, t)
 			}
+		case "review":
+			reviewTasks = append(reviewTasks, t)
 		case "doing":
 			doingTasks = append(doingTasks, t)
 		default:
@@ -206,10 +210,10 @@ func (s *Server) handleExportMarkdown(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(&b, "- **统计周期**: 最近 %d 天（截至 %s）\n\n", days, today)
 
 	b.WriteString("## 概览指标\n\n")
-	b.WriteString("| 总任务数 | 待处理 | 进行中 | 已完成 | 已逾期 | 完成率 |\n")
-	b.WriteString("| :---: | :---: | :---: | :---: | :---: | :---: |\n")
-	fmt.Fprintf(&b, "| %d | %d | %d | %d | %d | %.1f%% |\n\n",
-		totalCount, len(todoTasks), len(doingTasks), doneCount, overdueCount, completionRate)
+	b.WriteString("| 总任务数 | 待处理 | 进行中 | 待验收 | 已完成 | 已逾期 | 完成率 |\n")
+	b.WriteString("| :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n")
+	fmt.Fprintf(&b, "| %d | %d | %d | %d | %d | %d | %.1f%% |\n\n",
+		totalCount, len(todoTasks), len(doingTasks), len(reviewTasks), doneCount, overdueCount, completionRate)
 
 	b.WriteString("## 本期已完成任务\n\n")
 	if len(recentDoneTasks) == 0 {
@@ -229,6 +233,25 @@ func (s *Server) handleExportMarkdown(w http.ResponseWriter, r *http.Request) {
 				finished = formatDatePart(t.UpdatedAt)
 			}
 			fmt.Fprintf(&b, "- **%s**（负责人: %s%s · 完成于 %s）\n", t.Title, assignee, tagsStr, finished)
+		}
+		b.WriteString("\n")
+	}
+
+	b.WriteString("## 待验收任务\n\n")
+	if len(reviewTasks) == 0 {
+		b.WriteString("_暂无待验收任务_\n\n")
+	} else {
+		for _, t := range reviewTasks {
+			assignee := t.Assignee
+			if assignee == "" {
+				assignee = "未指派"
+			}
+			due := t.DueDate
+			if due == "" {
+				due = "无"
+			}
+			fmt.Fprintf(&b, "- **%s**（进度: %d%% · 负责人: %s · 截止: %s）\n",
+				t.Title, t.Progress, assignee, due)
 		}
 		b.WriteString("\n")
 	}
