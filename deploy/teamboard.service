@@ -19,7 +19,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/opt/teamboard/data /opt/teamboard/backups
+ReadWritePaths=/opt/teamboard/data /opt/teamboard/backups /opt/teamboard/uploads
 
 [Install]
 WantedBy=multi-user.target

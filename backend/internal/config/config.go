@@ -31,6 +31,8 @@ type Config struct {
 	BackupRetainDays     int
 	UploadDir            string
 	MaxUploadMB          int
+	UpdateCheckEnabled   bool
+	UpdateRepo           string
 }
 
 func (c Config) IsProduction() bool {
@@ -106,6 +108,15 @@ func Load() (Config, error) {
 	} else if maxUploadMB > 100 {
 		maxUploadMB = 100
 	}
+	updateCheckEnabled := true
+	if raw := strings.TrimSpace(os.Getenv("UPDATE_CHECK_ENABLED")); raw != "" {
+		b, err := strconv.ParseBool(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("invalid UPDATE_CHECK_ENABLED %q: %w", raw, err)
+		}
+		updateCheckEnabled = b
+	}
+	updateRepo := envOr("UPDATE_REPO", "fan-67/teamboard")
 
 	driver := strings.ToLower(strings.TrimSpace(envOr("DB_DRIVER", "")))
 	dbURL := strings.TrimSpace(os.Getenv("DATABASE_URL"))
@@ -138,6 +149,8 @@ func Load() (Config, error) {
 		BackupRetainDays:     backupRetainDays,
 		UploadDir:            envOr("UPLOAD_DIR", "./uploads"),
 		MaxUploadMB:          maxUploadMB,
+		UpdateCheckEnabled:   updateCheckEnabled,
+		UpdateRepo:           updateRepo,
 	}
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err

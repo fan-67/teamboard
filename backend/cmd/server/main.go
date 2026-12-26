@@ -19,11 +19,21 @@ import (
 	"teamboard/internal/events"
 	"teamboard/internal/httpapi"
 	"teamboard/internal/notify"
+	"teamboard/internal/ops"
 	"teamboard/internal/store"
 )
 
+func printUsage() {
+	fmt.Fprintf(os.Stderr, "usage: %s [serve|init|backup <dest>|restore <snapshot.db>|upgrade|doctor|seed-demo|version]\n", os.Args[0])
+}
+
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	startedAt := time.Now()
+	logBuf := ops.NewLogBuffer(200)
+	logger := slog.New(ops.NewTeeHandler(
+		slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}),
+		logBuf,
+	))
 	slog.SetDefault(logger)
 
 	cmd := "serve"
@@ -36,6 +46,13 @@ func main() {
 		return
 	}
 
+	switch cmd {
+	case "serve", "init", "backup", "restore", "upgrade", "doctor", "seed-demo":
+	default:
+		printUsage()
+		os.Exit(1)
+	}
+
 	cfg, err := config.Load()
 	if err != nil {
 		logger.Error("config error", "err", err)
@@ -43,6 +60,24 @@ func main() {
 	}
 
 	ctx := context.Background()
+
+	switch cmd {
+	case "restore":
+		if err := runRestoreCLI(ctx, cfg, os.Args[2:], logger); err != nil {
+			logger.Error("restore failed", "err", err)
+			fmt.Fprintf(os.Stderr, "restore failed: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	case "upgrade":
+		if err := runUpgradeCLI(ctx, cfg, os.Args[2:], logger); err != nil {
+			logger.Error("upgrade failed", "err", err)
+			fmt.Fprintf(os.Stderr, "upgrade failed: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	st, err := store.Open(ctx, store.Config{
 		Driver:          cfg.DBDriver,
 		SQLitePath:      cfg.SQLiteDBPath,
@@ -55,6 +90,13 @@ func main() {
 		os.Exit(1)
 	}
 	defer func() { _ = st.Close() }()
+
+	if cmd == "doctor" {
+		if hasFail := runDoctorCLI(ctx, cfg, st, startedAt); hasFail {
+			os.Exit(1)
+		}
+		return
+	}
 
 	if err := seedDefaultAdmin(ctx, st, cfg, logger); err != nil {
 		logger.Error("seed admin failed", "err", err)
@@ -83,9 +125,6 @@ func main() {
 		}
 		return
 	case "serve":
-	default:
-		fmt.Fprintf(os.Stderr, "usage: %s [serve|init|backup <dest>|seed-demo|version]\n", os.Args[0])
-		os.Exit(1)
 	}
 
 	bus := events.NewBus(logger)
@@ -129,6 +168,9 @@ func main() {
 		Channels:   channelNotifier,
 		Automation: autoEngine,
 		Backup:     backupMgr,
+		Updater:    ops.NewUpdater(cfg.UpdateRepo, httpapi.Version, cfg.UpdateCheckEnabled),
+		LogBuf:     logBuf,
+		StartedAt:  startedAt,
 	}
 
 	httpServer := &http.Server{

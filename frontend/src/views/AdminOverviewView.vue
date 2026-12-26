@@ -134,6 +134,222 @@
         </div>
       </div>
 
+      <!-- System Health, Update Check & Runtime Logs -->
+      <section class="tb-card p-5 space-y-4">
+        <!-- Version & Update Row -->
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div class="flex items-start sm:items-center gap-3 min-w-0">
+            <span
+              class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+              style="background: var(--tb-accent-soft); color: var(--tb-accent-text);"
+            >
+              <Activity class="w-4 h-4" />
+            </span>
+            <div class="min-w-0 space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <h3 class="text-[14px] font-semibold tracking-tight">{{ t('adminOverview.system.title') }}</h3>
+                <span
+                  v-if="systemInfo.diagnostics.version"
+                  class="text-[11px] font-mono px-2 py-0.5 rounded-md font-medium"
+                  style="background: var(--tb-subtle); color: var(--tb-text-secondary);"
+                >v{{ String(systemInfo.diagnostics.version).replace(/^v/i, '') }}</span>
+                <span
+                  v-if="systemInfo.diagnostics.os || systemInfo.diagnostics.db_driver"
+                  class="text-[11px] font-mono px-2 py-0.5 rounded-md"
+                  style="background: var(--tb-subtle); color: var(--tb-text-muted);"
+                >{{ [systemInfo.diagnostics.os && systemInfo.diagnostics.arch ? `${systemInfo.diagnostics.os}/${systemInfo.diagnostics.arch}` : '', systemInfo.diagnostics.db_driver].filter(Boolean).join(' · ') }}</span>
+              </div>
+              <p class="text-xs" style="color: var(--tb-text-muted);">
+                {{ t('adminOverview.system.subtitle') }}
+              </p>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 shrink-0 self-start lg:self-center">
+            <template v-if="systemLoaded">
+              <span
+                v-if="!systemInfo.update.enabled"
+                class="text-[11px] font-medium px-2.5 py-1 rounded-full"
+                style="background: var(--tb-subtle); color: var(--tb-text-muted);"
+              >{{ t('adminOverview.system.updateDisabled') }}</span>
+
+              <template v-else-if="systemInfo.update.update_available">
+                <span
+                  class="inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-full"
+                  style="background: var(--tb-accent-soft); color: var(--tb-accent-text);"
+                >
+                  <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background: var(--tb-accent);" />
+                  <span>{{ t('adminOverview.system.updateAvailable', { version: systemInfo.update.latest_version }) }}</span>
+                </span>
+                <a
+                  v-if="systemInfo.update.release_url"
+                  :href="systemInfo.update.release_url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="tb-btn-ghost !py-1 !px-2.5 text-xs"
+                >
+                  <ExternalLink class="w-3.5 h-3.5" />
+                  <span>{{ t('adminOverview.system.viewRelease') }}</span>
+                </a>
+                <button
+                  type="button"
+                  class="tb-btn-ghost !py-1 !px-2.5 text-xs font-mono"
+                  :title="t('adminOverview.system.copyUpgrade')"
+                  @click="copyUpgradeCommand"
+                >
+                  <Copy class="w-3.5 h-3.5" />
+                  <span>teamboard upgrade</span>
+                </button>
+              </template>
+
+              <span
+                v-else-if="systemInfo.update.error"
+                class="inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-full"
+                style="background: var(--tb-warning-soft); color: var(--tb-warning);"
+                :title="systemInfo.update.error"
+              >
+                <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background: var(--tb-warning);" />
+                <span>{{ t('adminOverview.system.updateError') }}</span>
+              </span>
+
+              <span
+                v-else
+                class="inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-full"
+                style="background: var(--tb-success-soft); color: var(--tb-success);"
+              >
+                <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background: var(--tb-success);" />
+                <span>{{ t('adminOverview.system.upToDate') }}</span>
+              </span>
+            </template>
+
+            <button
+              type="button"
+              class="tb-btn-ghost !py-1.5 !px-3 text-xs"
+              :disabled="systemLoading || checkingUpdate"
+              @click="checkForUpdates"
+            >
+              <RefreshCw class="w-3.5 h-3.5" :class="checkingUpdate ? 'animate-spin' : ''" />
+              <span>{{ checkingUpdate ? t('adminOverview.system.checkingUpdate') : t('adminOverview.system.checkUpdate') }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div v-if="systemLoading && !systemLoaded" class="py-6 text-center text-xs" style="color: var(--tb-text-muted);">
+          {{ t('adminOverview.system.loading') }}
+        </div>
+
+        <div v-else-if="systemUnavailable && !systemLoaded" class="py-4 text-center text-xs" style="color: var(--tb-text-muted);">
+          {{ t('adminOverview.system.unavailable') }}
+        </div>
+
+        <template v-else>
+          <!-- Runtime & Storage Mini-Grid -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div class="p-3 rounded-xl border space-y-1" style="background: var(--tb-subtle); border-color: var(--tb-border);">
+              <div class="text-[11px] font-medium" style="color: var(--tb-text-muted);">{{ t('adminOverview.system.uptimeLabel') }}</div>
+              <div class="text-sm font-semibold font-mono tabular-nums">{{ formatUptime(systemInfo.diagnostics.uptime_seconds) }}</div>
+              <div class="text-[11px] font-mono truncate" style="color: var(--tb-text-muted);">
+                {{ t('adminOverview.system.goroutinesSub', { count: systemInfo.diagnostics.goroutines ?? 0 }) }}
+              </div>
+            </div>
+
+            <div class="p-3 rounded-xl border space-y-1" style="background: var(--tb-subtle); border-color: var(--tb-border);">
+              <div class="text-[11px] font-medium" style="color: var(--tb-text-muted);">{{ t('adminOverview.system.memoryLabel') }}</div>
+              <div class="text-sm font-semibold font-mono tabular-nums truncate">
+                {{ formatSize(systemInfo.diagnostics.mem_alloc_bytes) }}
+                <span class="text-[11px] font-normal" style="color: var(--tb-text-muted);">/ {{ formatSize(systemInfo.diagnostics.mem_sys_bytes) }}</span>
+              </div>
+              <div class="text-[11px] font-mono truncate" style="color: var(--tb-text-muted);">
+                {{ t('adminOverview.system.sseSub', { count: systemInfo.diagnostics.sse_clients ?? 0 }) }}
+              </div>
+            </div>
+
+            <div class="p-3 rounded-xl border space-y-1" style="background: var(--tb-subtle); border-color: var(--tb-border);">
+              <div class="text-[11px] font-medium" style="color: var(--tb-text-muted);">{{ t('adminOverview.system.dbLabel') }}</div>
+              <div class="text-sm font-semibold font-mono tabular-nums truncate">
+                {{ systemInfo.diagnostics.db_size_bytes > 0 ? formatSize(systemInfo.diagnostics.db_size_bytes) : (systemInfo.diagnostics.db_driver || '-') }}
+              </div>
+              <div class="text-[11px] font-mono truncate" style="color: var(--tb-text-muted);">
+                {{ [systemInfo.diagnostics.db_driver, systemInfo.diagnostics.app_env].filter(Boolean).join(' · ') || '-' }}
+              </div>
+            </div>
+
+            <div class="p-3 rounded-xl border space-y-1" style="background: var(--tb-subtle); border-color: var(--tb-border);">
+              <div class="text-[11px] font-medium" style="color: var(--tb-text-muted);">{{ t('adminOverview.system.storageLabel') }}</div>
+              <div class="text-sm font-semibold font-mono tabular-nums truncate">
+                {{ formatSize(systemInfo.diagnostics.uploads_size_bytes) }}
+              </div>
+              <div class="text-[11px] font-mono truncate" style="color: var(--tb-text-muted);">
+                {{ t('adminOverview.system.storageSub', { files: systemInfo.diagnostics.uploads_count ?? 0, backups: formatSize(systemInfo.diagnostics.backups_size_bytes) }) }}
+              </div>
+            </div>
+          </div>
+
+          <!-- Security & Ops Baseline Pills -->
+          <div v-if="systemInfo.diagnostics.checks?.length" class="space-y-1.5">
+            <div class="text-[11px] font-medium" style="color: var(--tb-text-muted);">{{ t('adminOverview.system.baselineTitle') }}</div>
+            <div class="flex flex-wrap items-center gap-2">
+              <div
+                v-for="chk in systemInfo.diagnostics.checks"
+                :key="chk.key"
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs"
+                style="background: var(--tb-surface); border-color: var(--tb-border);"
+                :title="chk.detail || ''"
+              >
+                <span class="w-2 h-2 rounded-full shrink-0" :style="{ backgroundColor: checkDotColor(chk.status) }" />
+                <span class="font-medium" style="color: var(--tb-text-secondary);">{{ checkLabel(chk.key) }}</span>
+                <span v-if="chk.detail" class="text-[11px] truncate max-w-[180px]" style="color: var(--tb-text-muted);">
+                  {{ chk.detail }}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Collapsible Recent Warning/Error Logs -->
+          <div class="pt-1 border-t" style="border-color: var(--tb-border);">
+            <button
+              type="button"
+              class="w-full flex items-center justify-between py-1.5 text-xs font-medium cursor-pointer transition-colors hover:opacity-80"
+              style="color: var(--tb-text-secondary);"
+              @click="logsExpanded = !logsExpanded"
+            >
+              <span>{{ t('adminOverview.system.logsTitle', { count: systemInfo.logs.length }) }}</span>
+              <ChevronUp v-if="logsExpanded" class="w-4 h-4" />
+              <ChevronDown v-else class="w-4 h-4" />
+            </button>
+
+            <div v-if="logsExpanded" class="mt-2 rounded-xl border overflow-hidden" style="border-color: var(--tb-border); background: var(--tb-subtle);">
+              <div v-if="systemInfo.logs.length === 0" class="py-5 text-center text-xs" style="color: var(--tb-text-muted);">
+                {{ t('adminOverview.system.logsEmpty') }}
+              </div>
+              <div v-else class="max-h-64 overflow-y-auto divide-y font-mono text-[11px]" style="border-color: var(--tb-border);">
+                <div
+                  v-for="(entry, idx) in systemInfo.logs"
+                  :key="idx"
+                  class="px-3 py-2 flex flex-col sm:flex-row sm:items-baseline gap-1.5 sm:gap-2.5"
+                >
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span class="tabular-nums" style="color: var(--tb-text-muted);">{{ formatTime(entry.time) }}</span>
+                    <span
+                      class="px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase"
+                      :style="logLevelStyle(entry.level)"
+                    >{{ entry.level || 'INFO' }}</span>
+                  </div>
+                  <div class="min-w-0 flex-1 break-all" style="color: var(--tb-text);">
+                    <span>{{ entry.msg }}</span>
+                    <span
+                      v-if="entry.attrs && Object.keys(entry.attrs).length"
+                      class="ml-2 text-[10px]"
+                      style="color: var(--tb-text-muted);"
+                    >{{ JSON.stringify(entry.attrs) }}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </template>
+      </section>
+
       <!-- Data Backup & Auto-Rotation -->
       <section class="tb-card overflow-hidden">
         <div
@@ -247,6 +463,7 @@ import { useI18n } from 'vue-i18n'
 import {
   Users, Layers, FileCheck2, KanbanSquare, Zap, BellRing, Webhook, ShieldCheck,
   RefreshCw, ArrowUpRight, Database, HardDrive, Download, Trash2, ClipboardCheck,
+  Activity, Copy, ExternalLink, ChevronDown, ChevronUp,
 } from 'lucide-vue-next'
 import ProgressOverviewPanel from '../components/ProgressOverviewPanel.vue'
 import { apiFetch } from '../api/http'
@@ -260,6 +477,45 @@ const loaded = ref(false)
 const taskReviewRequired = ref(Boolean(workspaceSettings?.value?.task_review_required))
 const settingsLoading = ref(false)
 const settingsSaving = ref(false)
+
+const systemLoading = ref(false)
+const systemLoaded = ref(false)
+const systemUnavailable = ref(false)
+const checkingUpdate = ref(false)
+const logsExpanded = ref(false)
+const systemInfo = reactive({
+  diagnostics: {
+    version: '',
+    go_version: '',
+    os: '',
+    arch: '',
+    app_env: '',
+    db_driver: '',
+    started_at: '',
+    uptime_seconds: 0,
+    goroutines: 0,
+    mem_alloc_bytes: 0,
+    mem_sys_bytes: 0,
+    sse_clients: 0,
+    db_size_bytes: 0,
+    uploads_size_bytes: 0,
+    uploads_count: 0,
+    backups_size_bytes: 0,
+    backups_count: 0,
+    checks: [],
+  },
+  update: {
+    current_version: '',
+    latest_version: '',
+    update_available: false,
+    release_url: '',
+    published_at: '',
+    checked_at: '',
+    enabled: true,
+    error: '',
+  },
+  logs: [],
+})
 
 const backupLoading = ref(false)
 const backupLoaded = ref(false)
@@ -421,6 +677,97 @@ function formatTime(iso) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
 
+function formatUptime(sec) {
+  const total = Math.max(0, Math.floor(Number(sec) || 0))
+  const days = Math.floor(total / 86400)
+  const hours = Math.floor((total % 86400) / 3600)
+  const mins = Math.floor((total % 3600) / 60)
+  if (days > 0) return `${days}d ${hours}h`
+  if (hours > 0) return `${hours}h ${mins}m`
+  if (mins > 0) return `${mins}m`
+  return '<1m'
+}
+
+function checkDotColor(status) {
+  const s = String(status || '').toLowerCase()
+  if (s === 'ok' || s === 'pass' || s === 'success') return 'var(--tb-success)'
+  if (s === 'warn' || s === 'warning') return 'var(--tb-warning)'
+  return 'var(--tb-danger)'
+}
+
+function checkLabel(key) {
+  const known = ['db_ping', 'app_env', 'secret_key', 'cookie_secure', 'backup_enabled', 'upload_dir']
+  if (known.includes(key)) {
+    return t(`adminOverview.system.checks.${key}`)
+  }
+  return key
+}
+
+function logLevelStyle(level) {
+  const l = String(level || '').toUpperCase()
+  if (l === 'ERROR' || l === 'FATAL') {
+    return 'background: var(--tb-danger-soft); color: var(--tb-danger);'
+  }
+  if (l === 'WARN' || l === 'WARNING') {
+    return 'background: var(--tb-warning-soft); color: var(--tb-warning);'
+  }
+  return 'background: var(--tb-surface); color: var(--tb-text-secondary);'
+}
+
+async function copyUpgradeCommand() {
+  try {
+    await navigator.clipboard.writeText('teamboard upgrade')
+    showToast(t('adminOverview.system.upgradeCopied'), 'success')
+  } catch {
+    showToast(t('adminOverview.system.copyFailed'), 'error')
+  }
+}
+
+async function loadSystemInfo() {
+  systemLoading.value = true
+  systemUnavailable.value = false
+  try {
+    const res = await apiFetch('/admin/system')
+    if (res?.diagnostics) {
+      Object.assign(systemInfo.diagnostics, res.diagnostics)
+      systemInfo.diagnostics.checks = Array.isArray(res.diagnostics.checks) ? res.diagnostics.checks : []
+    }
+    if (res?.update) {
+      Object.assign(systemInfo.update, res.update)
+    }
+    systemInfo.logs = Array.isArray(res?.logs) ? res.logs : []
+    systemLoaded.value = true
+  } catch {
+    systemUnavailable.value = true
+  } finally {
+    systemLoading.value = false
+  }
+}
+
+async function checkForUpdates() {
+  if (checkingUpdate.value) return
+  checkingUpdate.value = true
+  try {
+    const res = await apiFetch('/admin/system/check-update', { method: 'POST' })
+    const upd = res?.update || res
+    if (upd && typeof upd === 'object') {
+      Object.assign(systemInfo.update, upd)
+      systemLoaded.value = true
+    }
+    if (systemInfo.update.error) {
+      showToast(t('adminOverview.system.checkFailedToast', { error: systemInfo.update.error }), 'error')
+    } else if (systemInfo.update.update_available) {
+      showToast(t('adminOverview.system.checkAvailableToast', { version: systemInfo.update.latest_version }), 'info')
+    } else {
+      showToast(t('adminOverview.system.checkUpToDateToast'), 'success')
+    }
+  } catch (err) {
+    showToast(t('adminOverview.system.checkFailedToast', { error: err.message || t('adminOverview.system.updateError') }), 'error')
+  } finally {
+    checkingUpdate.value = false
+  }
+}
+
 async function loadBackups() {
   backupLoading.value = true
   try {
@@ -533,7 +880,7 @@ async function toggleReviewPolicy() {
 }
 
 function refreshAll() {
-  return Promise.all([loadStats(), loadBackups(), loadSettings()])
+  return Promise.all([loadStats(), loadBackups(), loadSettings(), loadSystemInfo()])
 }
 
 onMounted(refreshAll)

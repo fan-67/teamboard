@@ -19,6 +19,7 @@ import (
 	"teamboard/internal/config"
 	"teamboard/internal/events"
 	"teamboard/internal/notify"
+	"teamboard/internal/ops"
 	"teamboard/internal/service"
 	"teamboard/internal/store"
 	"teamboard/internal/web"
@@ -42,6 +43,9 @@ type Server struct {
 	Backup     *backup.Manager
 	Tasks      *service.TaskService
 	Analytics  *service.AnalyticsService
+	Updater    *ops.Updater
+	LogBuf     *ops.LogBuffer
+	StartedAt  time.Time
 	setupMu    sync.Mutex
 }
 
@@ -71,6 +75,15 @@ func NewRouter(s *Server) http.Handler {
 	}
 	if s.Analytics == nil {
 		s.Analytics = service.NewAnalyticsService(s.Store)
+	}
+	if s.StartedAt.IsZero() {
+		s.StartedAt = time.Now()
+	}
+	if s.LogBuf == nil {
+		s.LogBuf = ops.NewLogBuffer(200)
+	}
+	if s.Updater == nil {
+		s.Updater = ops.NewUpdater(s.Cfg.UpdateRepo, Version, s.Cfg.UpdateCheckEnabled)
 	}
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
@@ -222,6 +235,10 @@ func NewRouter(s *Server) http.Handler {
 				ar.With(auth.RequireAdmin).Post("/api/admin/backups", s.handleCreateBackup)
 				ar.With(auth.RequireAdmin).Get("/api/admin/backups/{name}/download", s.handleDownloadBackup)
 				ar.With(auth.RequireAdmin).Delete("/api/admin/backups/{name}", s.handleDeleteBackup)
+
+				// System Ops (Diagnostics, Updates & Sanitized Logs)
+				ar.With(auth.RequireAdmin).Get("/api/admin/system", s.handleAdminSystem)
+				ar.With(auth.RequireAdmin).Post("/api/admin/system/check-update", s.handleAdminCheckUpdate)
 			})
 		})
 	})
