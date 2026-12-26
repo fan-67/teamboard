@@ -15,7 +15,7 @@ COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
 COPY --from=frontend-builder /app/backend/internal/web/dist ./internal/web/dist
-ARG APP_VERSION=0.3.2
+ARG APP_VERSION=0.3.3
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w -X teamboard/internal/httpapi.Version=${APP_VERSION}" -o /out/teamboard ./cmd/server
 
 # Stage 3: Minimal runtime image

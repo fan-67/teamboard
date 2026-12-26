@@ -3,7 +3,7 @@
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/fan-67/teamboard/main/deploy/install.sh | sudo bash
 # Optional env vars:
-#   VERSION=v0.3.2        Install a specific release tag (default: latest)
+#   VERSION=v0.3.3        Install a specific release tag (default: latest)
 #   INSTALL_DIR=/opt/teamboard
 #   PORT=8000
 #   REPO=fan-67/teamboard

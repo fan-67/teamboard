@@ -2,6 +2,18 @@
 
 All notable changes to **TeamBoard** are documented in this file.
 
+## [v0.3.3] - 2026-12-26
+
+### Added
+- **Self-Upgrade CLI (`teamboard upgrade`)**: Zero-dependency GitHub Release updater with automatic `GOOS/GOARCH` asset matching, mandatory `SHA256SUMS.txt` checksum verification, automatic pre-upgrade SQLite hot backup, and atomic binary swap (`--check`, `--dry-run`, `--version`, `--force`, `--no-backup`).
+- **Diagnostics & Safe Backup Restore CLI**:
+  - `teamboard doctor`: Live system health check covering DB connectivity, production mode, `SECRET_KEY` strength, `COOKIE_SECURE`, backup policy, upload directory writability, and storage usage.
+  - `teamboard restore <snapshot.db>`: Verifies SQLite magic header, `PRAGMA integrity_check = ok`, and schema before saving a `.pre-restore-*.db` safety copy and atomically replacing the database.
+- **Admin System Health & Runtime Logs Panel (`/admin/overview`)**:
+  - Added admin-only `GET /api/admin/system` and `POST /api/admin/system/check-update` endpoints (with `UPDATE_CHECK_ENABLED=false` offline opt-out).
+  - Displays cached/on-demand update status with 1-click copy for `teamboard upgrade`, uptime/memory/SSE/storage metrics, 6 security baseline badges, and a collapsible in-memory ring buffer viewer of recent `WARN`/`ERROR` logs with automatic secret redaction.
+- **Linux 1-Line Installer & Upgrade Scripts**: Added `deploy/install.sh` (SHA-256 verified single-binary + hardened `systemd` setup), `deploy/upgrade.sh` (auto-detects `systemd` vs Docker Compose), `uploads` persistence in `deploy/teamboard.service` and `deploy/docker-compose.yml`, plus optional Watchtower `--profile autoupdate`.
+
 ## [v0.3.2] - 2026-12-25
 
 ### Added

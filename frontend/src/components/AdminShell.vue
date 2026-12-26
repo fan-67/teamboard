@@ -27,7 +27,7 @@
           <div class="min-w-0 flex-1">
             <div class="flex items-center justify-between gap-1.5">
               <span class="text-[15px] font-semibold tracking-tight leading-tight truncate">TeamBoard</span>
-              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded shrink-0" style="background: var(--tb-subtle); color: var(--tb-text-muted);">v{{ appVersion || '0.3.2' }}</span>
+              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded shrink-0" style="background: var(--tb-subtle); color: var(--tb-text-muted);">v{{ appVersion || '0.3.3' }}</span>
             </div>
             <div class="mt-0.5">
               <span

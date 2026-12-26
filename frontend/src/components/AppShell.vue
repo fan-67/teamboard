@@ -29,7 +29,7 @@
             <div class="text-[12px] truncate mt-0.5" style="color: var(--tb-text-muted);">{{ t('shell.brandSubtitle') }}</div>
           </div>
         </router-link>
-        <span class="text-[11px] font-mono px-1.5 py-0.5 rounded-md shrink-0" style="background: var(--tb-accent-soft); color: var(--tb-accent-text);">v{{ appVersion || '0.2.2' }}</span>
+        <span class="text-[11px] font-mono px-1.5 py-0.5 rounded-md shrink-0" style="background: var(--tb-accent-soft); color: var(--tb-accent-text);">v{{ appVersion || '0.3.3' }}</span>
       </div>
 
       <!-- Subtle Space Switcher -->
